@@ -67,10 +67,21 @@ exports.configure = function (config) {
     }
 };
 
+// The connection is only kept once the tables are known to exist.  The
+// schema is created in one transaction, so if anything goes wrong (e.g. a
+// locking error on a network or shared-folder filesystem, which SQLite
+// warns is unreliable) nothing is half-created, and the next request
+// simply tries again.
+
 function getDatabase () {
-    if (!db) {
-        db = new DatabaseSync(configuration.databasePath);
-        db.exec(`
+    if (db) {
+        return db;
+    }
+
+    var newDb = new DatabaseSync(configuration.databasePath);
+    try {
+        newDb.exec(`
+            BEGIN;
             CREATE TABLE IF NOT EXISTS commits (
                 commit_id TEXT PRIMARY KEY,
                 commit_date TEXT NOT NULL,
@@ -84,8 +95,18 @@ function getDatabase () {
                 reveal_date TEXT NOT NULL,
                 PRIMARY KEY (commit_id, sha256)
             );
+            COMMIT;
         `);
     }
+    catch (err) {
+        if (newDb.isTransaction) {
+            newDb.exec('ROLLBACK');
+        }
+        newDb.close();
+        throw err;
+    }
+
+    db = newDb;
     return db;
 }
 
