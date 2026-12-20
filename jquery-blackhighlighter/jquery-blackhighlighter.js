@@ -73,48 +73,6 @@
     // copy embedded gives browser compatibility and takes care of those bugs.
     //
 
-    // Uint8Array shim for IE
-    // http://stackoverflow.com/a/12047504/211160
-    (function() {
-        try {
-            var a = new Uint8Array(1);
-            return; //no need
-        } catch(e) { }
-
-        function subarray(start, end) {
-            return this.slice(start, end);
-        }
-
-        function set_(array, offset) {
-            if (arguments.length < 2) offset = 0;
-            for (var i = 0, n = array.length; i < n; ++i, ++offset)
-                this[offset] = array[i] & 0xFF;
-        }
-
-        // we need typed arrays
-        function TypedArray(arg1) {
-            var result;
-            if (typeof arg1 === "number") {
-                result = new Array(arg1);
-            for (var i = 0; i < arg1; ++i)
-                result[i] = 0;
-            } else
-                result = arg1.slice(0);
-            result.subarray = subarray;
-            result.buffer = result;
-            result.byteLength = result.length;
-            result.set = set_;
-            if (typeof arg1 === "object" && arg1.buffer)
-                result.buffer = arg1.buffer;
-
-            return result;
-        }
-
-        window.Uint8Array = TypedArray;
-        window.Uint32Array = TypedArray;
-        window.Int32Array = TypedArray;
-    })();
-
     /*\
     |*|
     |*|  Base64 / binary data / UTF-8 strings utilities
@@ -381,14 +339,33 @@
         if ((num & 0xFFFFFFFF) != num) {
             throw Error("Integer out of range for intToByteArray");
         }
+        // SHA-256 words are big-endian, so most significant byte first.  (This
+        // was little-endian before, which gave a byte-swapped digest that no
+        // standard SHA-256 tool would agree with.)
+
         var data = [];
         for (var i = 0; i < 4; i++) {
-            data[i] = (num >> (i * 8)) & 0xff;
+            data[i] = (num >>> ((3 - i) * 8)) & 0xff;
         }
         return data;
     }
 
-    function urlencode_base64_sha256(s) {
+    // The SHA-256 code above treats each JavaScript character as one byte
+    // (chrsz = 8), so anything above U+00FF would get truncated to its low
+    // byte...meaning e.g. "€" (U+20AC) and "¬" (U+00AC) hashed the same.
+    // Encode the string as UTF-8 first, giving one character per byte.
+
+    function utf8ByteString(s) {
+        var bytes = new TextEncoder().encode(s);
+        var out = '';
+        for (var i = 0; i < bytes.length; i++) {
+            out += String.fromCharCode(bytes[i]);
+        }
+        return out;
+    }
+
+    function urlencode_base64_sha256(str) {
+        var s = utf8ByteString(str);
         var binb = core_sha256(str2binb(s),s.length * chrsz);
         var bytes = [];
         for (var i = 0; i < binb.length; i++) {
@@ -593,21 +570,20 @@
         //
 
         generateRandomUUID: function() {
-            // 128 bits of random data is the size of a Uuid
-            // http://bytes.com/groups/javascript/523253-how-create-Uuid-javascript
+            // 128 bits of random data is the size of a Uuid.  This is used
+            // as the salt for each protection, so it must be unguessable:
+            // otherwise short secrets could be brute-forced from the hash.
+            // Math.random() is not a cryptographic generator, so use the
+            // Web Crypto one (available in browsers and in Node.js 19+).
+
+            var words = new Uint16Array(8);
+            globalThis.crypto.getRandomValues(words);
+            var next = 0;
 
             function fourHex(count) {
-                if (count === 0) {
-                    return '';
-                }
-
-                // if count is null or undefined, assume 1
-
                 var ret = '';
                 for (var index = 0; index < (count ? count : 1); index++) {
-                    ret += (((1 + Math.random()) * 0x10000) | 0)
-                        .toString(16)
-                        .substring(1);
+                    ret += (0x10000 + words[next++]).toString(16).substring(1);
                 }
                 return ret;
             }
@@ -745,7 +721,11 @@
         },
 
         hashOfReveal: function(reveal) {
-            return urlencode_base64_sha256(reveal.salt + reveal.contents);
+            // Protections and reveals keep the hidden text in `value`.  From
+            // 2014 until this fix this read `reveal.contents` (undefined), so
+            // the hash was of salt + "undefined" and didn't bind the text!
+
+            return urlencode_base64_sha256(reveal.salt + reveal.value);
         },
 
         generateHtmlFromCommitAndReveals: function (commit, reveal_array) {
@@ -797,9 +777,9 @@
                         var reveal = revealsByHash[commitSpan.sha256];
                         result += '<span class="placeholder revealed">'
                             + '<span class="placeholder-sha256">'
-                            + commitSpan.sha256
+                            + escapeHtmlNativeJS(commitSpan.sha256)
                             + '</span>'
-                            + reveal.value
+                            + escapeHtmlNativeJS(reveal.value)
                             + '</span>';
                     }
                     else {                
@@ -820,7 +800,7 @@
                         var placeholder = 
                             '<span class="placeholder protected">'
                             + '<span class="placeholder-sha256">'
-                            + commitSpan.sha256
+                            + escapeHtmlNativeJS(commitSpan.sha256)
                             + '</span>'
                             + placeholderString 
                             + '</span>';
@@ -2651,11 +2631,7 @@
                             + commit_id_and_date.commit_id
                             + ' but we calculated a signature of '
                             + commit.commit_id
-                            + " the corrupted post may be visible at: "
-                            + exports.makeShowUrl(
-                                base_url,
-                                commit_id_and_date.commit_id
-                            )
+                            + " (the server's copy of the post may be corrupt)"
                         ));
                     }
 
@@ -2737,7 +2713,7 @@
             });
         });
 
-        var reveal_url = exports.makeRevealUrl(PARAMS.base_url);
+        var reveal_url = exports.makeRevealUrl(base_url);
 
         // http://docs.jquery.com/Ajax/jQuery.ajax
 

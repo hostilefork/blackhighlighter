@@ -129,12 +129,12 @@ exports['test that logs all failures'] = function(assert) {
             "PublicOne PublicTwo ",
             {
                 "display_length": 9,
-                "sha256": "mnh3vSg3bL6xcPKCXFpBqwtMGZbnxktreEAZ9iGx85o~"
+                "sha256": "Mpm0JwFJZ2LD-vWq2yJXDeMX8rk7awn4vWjwzLRQLjM~"
             },
             " PublicThree ",
             {
                 "display_length": 9,
-                "sha256": "mFCATQsSgt5ZK0SfR4Zmka8s2wmYFD0y-_5ZTiM4YfA~"
+                "sha256": "q_MhBu6t2ccSkPxq_0ckOSD7CMmQr30DP8zDbSi_hkQ~"
             },
             " PublicFour\n" 
         ],
@@ -144,24 +144,63 @@ exports['test that logs all failures'] = function(assert) {
     // REVIEW: this is the certificate; make certificate checking a test
     // that can be done independent of widget
     var certificate =
-"ewogImNvbW1pdF9pZCI6ICJ1Q0tvc3dDYlpWU3dtWjJyS2lOSlFLckdEYlp5RVc1UjIwSnVkUXY5" +
-"TW93fiIsCiAicmV2ZWFscyI6IFsKICB7CiAgICJ2YWx1ZSI6ICJIaWRkZW5PbmUiLAogICAic2Fs" +
-"dCI6ICI4NDQ4M2FhMzkxYTUwMmRlZDBiYWFkNDY0YmI4ZTkwOCIsCiAgICJzaGEyNTYiOiAibW5o" +
-"M3ZTZzNiTDZ4Y1BLQ1hGcEJxd3RNR1pibnhrdHJlRUFaOWlHeDg1b34iCiAgfSwKICB7CiAgICJ2" +
+"ewogImNvbW1pdF9pZCI6ICJZRXFWSHJWVUR2ZzVvNmxyRnlqZzZpbWxsSlBySlBqcW45cnZGcDVr" +
+"QXdnfiIsCiAicmV2ZWFscyI6IFsKICB7CiAgICJ2YWx1ZSI6ICJIaWRkZW5PbmUiLAogICAic2Fs" +
+"dCI6ICI4NDQ4M2FhMzkxYTUwMmRlZDBiYWFkNDY0YmI4ZTkwOCIsCiAgICJzaGEyNTYiOiAiTXBt" +
+"MEp3RkpaMkxELXZXcTJ5SlhEZU1YOHJrN2F3bjR2V2p3ekxSUUxqTX4iCiAgfSwKICB7CiAgICJ2" +
 "YWx1ZSI6ICJIaWRkZW5Ud28iLAogICAic2FsdCI6ICI5OTI0NDM5ZDU0MzA0OTBhOGE0MzBjYzAz" +
-"YjRkZDZiYiIsCiAgICJzaGEyNTYiOiAibUZDQVRRc1NndDVaSzBTZlI0Wm1rYThzMndtWUZEMHkt" +
-"XzVaVGlNNFlmQX4iCiAgfQogXQp9";
+"YjRkZDZiYiIsCiAgICJzaGEyNTYiOiAicV9NaEJ1NnQyY2NTa1B4cV8wY2tPU0Q3Q01tUXIzMERQ" +
+"OHpEYlNpX2hrUX4iCiAgfQogXQp9";
 
 /* END BLACKHIGHLIGHTER CERTIFICATE */
 
     assert.equal(
         common.commitIdFromCommit(commit),
-        "uCKoswCbZVSwmZ2rKiNJQKrGDbZyEW5R20JudQv9Mow~",
+        "YEqVHrVUDvg5o6lrFyjg6imllJPrJPjqn9rvFp5kAwg~",
         'commit ID invariance test'
+    );
+
+    // Each reveal must hash (salt + value) to the placeholder it fills, and
+    // changing the hidden value must change the hash.  (Until 2026 the hash
+    // read a nonexistent field, so any value "verified" against its salt.)
+
+    var reveals = [{"value": "HiddenOne", "salt": "84483aa391a502ded0baad464bb8e908"}, {"value": "HiddenTwo", "salt": "9924439d5430490a8a430cc03b4dd6bb"}];
+
+    assert.equal(
+        common.hashOfReveal(reveals[0]), commit.spans[1].sha256,
+        'reveal hash matches placeholder'
+    );
+    assert.equal(
+        common.hashOfReveal(reveals[1]), commit.spans[3].sha256,
+        'second reveal hash matches placeholder'
+    );
+    assert.notEqual(
+        common.hashOfReveal({salt: reveals[0].salt, value: 'Forged'}),
+        commit.spans[1].sha256,
+        'tampered reveal value must not verify'
+    );
+
+    // Hashing must use UTF-8 bytes; characters above U+00FF used to be
+    // truncated to their low byte, making these two collide.
+
+    assert.notEqual(
+        common.hashOfReveal({salt: 'x', value: '\u20AC'}),
+        common.hashOfReveal({salt: 'x', value: '\u00AC'}),
+        'non-Latin-1 characters hash distinctly'
     );
 }
 
 
+// Run with Node's built-in test runner (`node --test` or `npm test`).  The
+// npm package named "test" that this used to rely on is now something else.
+
 if (module == require.main) {
-    require('test').run(exports);
+    var nodeTest = require('node:test');
+    var assert = require('node:assert');
+
+    Object.keys(exports).forEach(function (name) {
+        nodeTest(name, function () {
+            exports[name](assert);
+        });
+    });
 }

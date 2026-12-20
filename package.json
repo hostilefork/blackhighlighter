@@ -26,13 +26,11 @@
         "q": "1.4.1"
     },
     "noAnalyze": true,
-    "devDependencies": {
-        "test": ">=0.0.5"
-    },
+    "devDependencies": {},
     "bundleDependencies": [],
     "license": "AGPL",
     "engines": {
-        "node": "0.10.x"
+        "node": ">=20"
     },
     "scripts": {
         "test": "node test/all.js"
