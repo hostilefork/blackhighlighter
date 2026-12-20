@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+ read.html - blackhighlighter.org demo sandbox page
+ Copyright (C) 2009-2026 HostileFork.com
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as
+ published by the Free Software Foundation, either version 3 of the
+ License, or (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU Affero General Public License for more details.
+
+ You should have received a copy of the GNU Affero General Public License
+ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+   See http://blackhighlighter.hostilefork.com for documentation.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="keywords" content="security transparency accountability redaction">
+    <title>blackhighlighter|READ</title>
+    <link rel="icon" href="public/favicon.ico">
+    <link rel="stylesheet" href="widget/blackhighlighter-widget.css">
+    <link rel="stylesheet" href="public/demo.css">
+</head>
+<body>
+    <div id="tabs">
+        <ul class="tabs">
+            <li><a href="#tabs-verify">Verify</a></li>
+            <li><a href="#tabs-show">Show</a></li>
+            <li><a href="#tabs-reveal">Reveal</a></li>
+        </ul>
+
+        <div class="tabs-content" id="tabs-verify">
+
+            <div class="leading-section">
+                <p>This is where you paste the blackhighlighter certificates for this post.</p>
+
+                <div class="note-box">
+                    <p><strong>Note:</strong> Entering a certificate for verification only does so in your browser &mdash; the certificate isn't sent anywhere.
+                    You will only be showing the information to others if you later choose to go through with the "reveal" step.</p>
+                </div>
+            </div>
+
+            <div class="textarea-wrapper">
+                <textarea class="certificate-entry" id="certificates" spellcheck="false"></textarea>
+            </div>
+
+            <div class="trailing-text">
+                <p>If you paste one or more valid certificates for this letter and push verify, then it
+                should show you some of the missing portions.</p>
+
+                <div class="error-display" hidden>
+                    <div class="error-box">
+                        <p><strong>Error:</strong> <span class="error-display-msg"></span></p>
+                    </div>
+                </div>
+
+                <div class="action-buttons" id="buttons-verify">
+                    <button id="verify-button">
+                        Next step: <b>Verify On Your Computer Only</b>
+                    </button>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="tabs-content" id="tabs-show">
+
+            <div class="leading-section">
+                <p>This is a post on a
+                 <a href="http://blackhighlighter.hostilefork.com" target="_blank">blackhighlighter</a> system.  Blacked-out portions were protected by
+                 the author on <span id="letter-date">...</span>.</p>
+                <ul>
+                <li>Text with a <span style="color: yellow;">yellow</span> background was protected by the author, but has been verified <i>in your browser only</i></li>
+                <li>Text with a <span style="color: #90EE90;">green</span> background was at one time protected, but has since been revealed to the general public.</li>
+                </ul>
+            </div>
+
+                    <div class="textarea-wrapper">
+                <div id="editor">
+                        </div>
+            </div>
+
+            <div class="trailing-section">
+                <p>You can either add new verification certificates to read the letter, or if you choose, reveal its contents.</p>
+
+                <div class="action-buttons">
+                    <div id="buttons-show-before">
+                        <a href="#" class="previous-step">add &amp; remove certificates</a>
+                    </div>
+
+                    <div id="buttons-show-after" hidden>
+                        <a href="#" class="previous-step">add &amp; remove certificates</a>
+                        -or-
+                        <button class="next-step">
+                            Optional Step: <b>Reveal</b>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tabs-content" id="tabs-reveal">
+
+            <div class="leading-section">
+                <div class="note-box">
+                    <p><b>Etiquette note:</b> Though it is obviously okay for a sender to reveal
+                    their <i>own</i> letter for pretty much any reason, a recipient should
+                    generally respect the protections that were applied by the sender.
+                    Exceptions would be cases such as proving to the public that the missing parts
+                    do not contain authentic information (and thus do not warrant response).</p>
+                </div>
+            </div>
+
+            <div class="textarea-wrapper">
+            </div>
+
+            <details id="reveal-json-accordion" class="low-level">
+            <summary>View the low-level data that will be revealed</summary>
+            <pre id="json-reveal"></pre>
+        </details>
+
+            <div class="trailing-section">
+                <p>Remember that you can still send the certificates to any party
+                who wants to verify the letter without publishing it to the whole world!
+                So reveal only if you are the sender, or if it's absolutely necessary
+                to prove a point about the communication.</p>
+
+                <p><i>If you are <b>sure</b> you want to reveal</i>, click the
+                button below.</p>
+
+                <div class="error-display" hidden>
+                    <div class="error-box">
+                        <p><strong>Error:</strong> <span class="error-display-msg"></span></p>
+                    </div>
+                </div>
+
+                <div class="action-buttons" id="buttons-reveal">
+                    <a href="#" class="previous-step">go back and review the letter</a>
+                        -or-
+                    <button id="reveal-button">
+                        "I'm certain: <b>Reveal this to the World!!!</b>"
+                    </button>
+                </div>
+
+                <progress id="progress-reveal" hidden></progress>
+
+            </div>
+        </div>
+
+    </div>
+
+    <div class="credits">
+        <p>
+            (<a href="http://blackhighlighter.hostilefork.com">project page</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/">source</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/blob/master/CREDITS.md" target="_blank">credits</a>)
+        </p>
+    </div>
+
+    <script src="widget/blackhighlighter-widget.js"></script>
+    <script src="public/config.js"></script>
+    <script src="public/client-common.js"></script>
+    <script src="public/read.js"></script>
+</body>
+</html>

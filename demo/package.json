@@ -1,0 +1,17 @@
+{
+    "name": "blackhighlighter-demo",
+    "private": true,
+    "description": "Demonstration sandbox for the blackhighlighter widget, optionally with a server",
+    "license": "AGPL-3.0",
+    "engines": {
+        "node": ">=22.13"
+    },
+    "scripts": {
+        "start": "node app.js",
+        "static": "node serve.js"
+    },
+    "dependencies": {
+        "blackhighlighter": "file:..",
+        "express": "^5.1.0"
+    }
+}

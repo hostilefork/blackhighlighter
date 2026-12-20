@@ -1,0 +1,370 @@
+/*
+ * demo.css - Styles for the blackhighlighter.org demo sandbox
+ *
+ * The look follows the jQuery UI "Vader" theme this demo used to be built
+ * with, but it's plain CSS on plain HTML now: no jQuery UI required.
+ */
+
+:root {
+    --page-bg: #888;
+    --content-bg: #121212;
+    --content-fg: #eee;
+    --header-bg: #888;
+    --frame-border: #404040;
+
+    --control-fg: #333;
+    --control-border: #ccc;
+    --control-bg: linear-gradient(#cfcfcf, #adadad);
+    --control-hover-fg: #000;
+    --control-hover-border: #ddd;
+    --control-hover-bg: linear-gradient(#f4f4f4, #dddddd);
+
+    --note-fg: #ccc;
+    --note-bg: linear-gradient(#8a8a8a, #6a6a6a 45%, #555 55%, #555);
+
+    --error-fg: #cd0a0a;
+    --error-bg: #fef1ec;
+
+    --radius: 5px;
+}
+
+
+body {
+    /*
+     * I dunno what "the answer" is but if you fill the whole width
+     * it looks ugly.
+     *
+     * https://jdm-digital.com/2012/11/why-max-width-960/
+     */
+    min-width: 720px;
+    max-width: 960px;
+
+    /* http://cssfontstack.com/ */
+    font-family: "Proxima Nova Regular","Helvetica Neue",Calibri,"Droid Sans",Helvetica,Arial,sans-serif;
+    font-size: 16px;
+
+    margin: 0 auto;
+    padding-top: 16px;
+
+    background-color: var(--page-bg);
+}
+
+a {
+    color: inherit;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+
+/* TABS
+ *
+ * The frame around the page, with a header strip holding the logo and the
+ * row of tabs.  Inactive tab panels are hidden; see makeTabs() in
+ * client-common.js.
+ */
+
+#tabs {
+    /* the jQuery UI theme's font inside the frame, which won out over body's */
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 1.1em;
+
+    padding: 4px;
+    color: var(--content-fg);
+    background: var(--content-bg);
+    border: 1px solid var(--frame-border);
+    border-radius: var(--radius);
+}
+
+/*
+ * Create some headroom in the area behind the tabs so that we can put
+ * the logo in; flush with the right and top (there's a gap in the image).
+ */
+ul.tabs {
+    display: flex;
+    gap: 2px;
+    margin: 0;
+    padding: 110px 2px 0;
+    list-style: none;
+
+    background: var(--header-bg) url(blackhighlighter-header-logo.png)
+        top right no-repeat;
+    border: 1px solid var(--frame-border);
+    border-radius: var(--radius);
+}
+
+ul.tabs li {
+    margin-bottom: -1px;  /* the active tab merges into the panel below */
+    border: 1px solid var(--control-border);
+    border-bottom: none;
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--control-bg);
+}
+
+ul.tabs li a {
+    display: block;
+    padding: .5em 1.2em;
+    color: var(--control-fg);
+    text-decoration: none;
+    outline-offset: -3px;
+}
+
+ul.tabs li:not(.active):not(.disabled):hover {
+    border-color: var(--control-hover-border);
+    background: var(--control-hover-bg);
+}
+
+ul.tabs li:not(.active):not(.disabled):hover a {
+    color: var(--control-hover-fg);
+}
+
+ul.tabs li.active {
+    border-color: #000;
+    background: linear-gradient(#000, var(--content-bg));
+    padding-bottom: 1px;
+}
+
+ul.tabs li.active a {
+    color: #fff;
+    cursor: default;
+}
+
+ul.tabs li.disabled {
+    opacity: .35;
+}
+
+ul.tabs li.disabled a {
+    cursor: default;
+}
+
+div.tabs-content {
+    padding: 1em 1.4em;
+}
+
+
+/* BUTTONS */
+
+button {
+    padding: .4em 1em;
+    font: inherit;
+    color: var(--control-fg);
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    color: var(--control-hover-fg);
+    background: var(--control-hover-bg);
+    border-color: var(--control-hover-border);
+}
+
+button:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+div.action-buttons {
+    margin: 8px;
+    text-align: center;
+}
+
+
+/* NOTE AND ERROR BOXES */
+
+.note-box, .error-box {
+    margin-top: 20px;
+    padding: 0 .7em;
+    border-radius: var(--radius);
+}
+
+.note-box {
+    color: var(--note-fg);
+    background: var(--note-bg);
+    border: 1px solid var(--frame-border);
+}
+
+.error-box {
+    color: var(--error-fg);
+    background: var(--error-bg);
+    border: 1px solid var(--error-fg);
+}
+
+.note-box > p::before, .error-box > p::before {
+    content: "\24D8";  /* circled i */
+    margin-right: .3em;
+    font-weight: bold;
+}
+
+
+/* COLLAPSIBLE "LOW-LEVEL DATA" SECTIONS */
+
+details.low-level {
+    margin: 0 0 1em;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius);
+    background: var(--content-bg);
+}
+
+details.low-level > summary {
+    padding: .5em .8em;
+    color: var(--control-fg);
+    background: var(--control-bg);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+details.low-level[open] > summary {
+    border-radius: var(--radius) var(--radius) 0 0;
+}
+
+details.low-level > summary:hover {
+    color: var(--control-hover-fg);
+    background: var(--control-hover-bg);
+}
+
+details.low-level > pre {
+    margin: 0;
+    padding: 1em;
+    overflow: auto;
+    font-size: 13px;
+}
+
+
+/* EDITOR, CERTIFICATES */
+
+/*
+ * Textareas have a problem with having padding and margin directly
+ * applied to them.
+ *
+ * http://stackoverflow.com/questions/271067/
+ */
+div.textarea-wrapper {
+    margin: 16px;
+}
+
+.certificate-display, .certificate-entry, .blackhighlighter {
+    display: block;
+    width: 100%;
+    min-height: 200px;
+    box-sizing: border-box;
+    padding: 16px;
+    border: none;
+    overflow: hidden;
+    resize: none;
+}
+
+.blackhighlighter {
+    position: relative;
+    color: black;
+    background-color: white;
+}
+
+.certificate-display, .certificate-entry {
+    white-space: pre;
+    font-family: "Andale Mono", AndaleMono, monospace;
+    font-size: 14px;
+    border-radius: var(--radius);
+}
+
+.certificate-display {
+    color: var(--note-fg);
+    background: var(--note-bg);
+    border: 1px solid var(--frame-border);
+}
+
+.certificate-entry {
+    color: var(--content-fg);
+    background: #1e1e1e;
+    border: 1px solid var(--frame-border);
+}
+
+/* Links contain a long commit_id, so let them break anywhere.  (Wrapping
+   the certificate only affects the display, copying gets the original
+   lines.) */
+
+#url-public {
+    padding-left: 30px;
+    overflow-wrap: anywhere;
+}
+
+.certificate-display {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Letters stored in this browser (no server), on letters.html: one line
+   each, with long previews cut off */
+
+#letters-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 15px;
+}
+
+#letters-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    padding: 0.4em 0;
+    border-bottom: 1px solid var(--frame-border);
+}
+
+#letters-list .letter-preview {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#letters-list .letter-date {
+    color: var(--note-fg);
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+
+#letters-list button {
+    font-size: 0.85em;
+    padding: 0.15em 0.75em;
+}
+
+
+progress {
+    display: block;
+    width: calc(100% - 20px);
+    margin: 10px;
+}
+
+
+/* LISTS IN THE INTRODUCTORY TEXT */
+
+div.leading-section ul {
+    margin-left: 20px;
+    margin-right: 100px;
+}
+
+div.leading-section li {
+    margin-bottom: 8px;
+}
+
+
+/* FOOTER */
+
+div.credits {
+    text-align: center;
+    color: #BBB;
+}
+
+div.credits a {
+    font-weight: bold;
+}
+
+
+/* HOMEPAGE */
+
+div.homepage-animation {
+    text-align: center;
+}

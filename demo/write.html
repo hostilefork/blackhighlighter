@@ -1,0 +1,174 @@
+<!doctype html>
+<!--
+ write.html - blackhighlighter.org demo sandbox page
+ Copyright (C) 2009-2026 HostileFork.com
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as
+ published by the Free Software Foundation, either version 3 of the
+ License, or (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU Affero General Public License for more details.
+
+ You should have received a copy of the GNU Affero General Public License
+ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+   See http://blackhighlighter.hostilefork.com for documentation.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="keywords" content="security transparency accountability redaction">
+    <title>blackhighlighter|WRITE</title>
+    <link rel="icon" href="public/favicon.ico">
+    <link rel="stylesheet" href="widget/blackhighlighter-widget.css">
+    <link rel="stylesheet" href="public/demo.css">
+</head>
+<body>
+    <div id="tabs">
+        <ul class="tabs">
+            <li><a href="#tabs-compose">Compose</a></li>
+            <li><a href="#tabs-protect">Protect</a></li>
+            <li><a href="#tabs-commit">Commit</a></li>
+        </ul>
+
+        <div class="tabs-content" id="tabs-compose">
+
+            <div class="leading-section">
+                <p>Write the full, <b>unabridged</b> version of your letter below.
+                None of what you write will be sent over the network until you've had
+                a chance to mark which parts you want to protect.  Provide all relevant information for the recipient to follow up with you, just as you would
+                in a typical private email.</p>
+
+                <p>When you've finished, click the button below to continue to the
+                protect phase (you will still be able to come back and make changes if necessary.)</p>
+            </div>
+
+            <div class="textarea-wrapper" id="compose-wrapper">
+                <div id="editor" data-ph="Enter text here"></div>
+            </div>
+
+            <div class="trailing-section">
+                <div class="action-buttons">
+                    <button class="next-step">
+                        Next step: <b>Protect</b>
+                    </button>
+                </div>
+
+                <div class="note-box">
+                    <p><strong>Note:</strong> This
+                    website is a <i>demonstration sandbox</i> for using the blackhighlighter
+                    widget.  <span class="server-store-note">Letters you write here might not be kept forever!</span><span class="local-store-note" hidden>This copy has no server, so letters are kept
+                    in your browser (its localStorage), and their links only work in this browser
+                    (see the <a href="letters.html">letters stored here</a>).</span>
+                    If you want a more persistent service, then
+                    <a href="https://github.com/hostilefork/blackhighlighter">
+                    install the software yourself</a>.
+                </p></div>
+            </div>
+
+        </div>
+
+        <div class="tabs-content" id="tabs-protect">
+
+            <div class="leading-section">
+                <p>Now it's time to pull out your "black highlighter" and protect any
+                information you <i>don't want posted to the public</i>.  You'll be
+                sending these protected contents to the recipient with a certificate.
+                To make edits to what you've written, go back to the "Compose" tab.</p>
+                <p>Click on a protected section to un-protect it.  Anything marked in
+                <span style="color: #FFA500;">orange</span> is a suggestion you can
+                protect with a single click (email addresses, etc.)</p>
+            </div>
+
+            <div class="textarea-wrapper" id="protect-wrapper"></div>
+
+            <details id="commit-json-accordion" class="low-level">
+            <summary>View the low-level redacted data that will be stored</summary>
+            <pre id="json-commit"></pre>
+        </details>
+
+            <div class="trailing-section">
+                <p>The marked out text of your letter won't be published.  Instead,
+                what will be published are digital signatures that can be used to
+                verify what you entered, without actually containing the hidden text.
+                You will be given certificates for these missing parts, that you may
+                share privately with who you wish.</p>
+
+                <div class="error-display" hidden>
+                    <div class="error-box">
+                        <p><strong>Error:</strong> <span class="error-display-msg"></span></p>
+                    </div>
+                </div>
+
+                <div class="action-buttons" id="buttons-protect">
+                    <p><a href="#" class="previous-step">go back and edit</a>
+                    -or-
+                    <button id="commit-button">
+                        <b>Publish the Public Portions</b>
+                    </button></p>
+                </div>
+
+                <progress id="progress-commit" hidden></progress>
+
+                <div class="note-box">
+                    <p><b>Legal note:</b> By posting your letter, you are agreeing to publish
+                    it under the Creative Commons <a href="http://creativecommons.org/licenses/by-nd/3.0/" target="_blank">No Derivative Works</a>
+                    license.  This gives others the right to present copies for commentary (or for
+                    any other purpose)&mdash;<i>as long as those copies and
+                    digital signatures are not modified</i>.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="tabs-content" id="tabs-commit">
+
+            <div class="leading-section">
+                <p>You <b>MUST</b> send the following certificate to the recipient (and save
+                a copy yourself).  It contains the hidden parts of the letter, along with the verifiable
+                proof that they're what you wrote.  What's stored has only enough information to do that
+                verification&mdash;nobody can guess the hidden parts without the certificate.</p>
+
+                <p>Remember: the certificate isn't stored anywhere!  So if you lose
+                this information, then evidence of what you have written will be lost!</p>
+            </div>
+
+            <div class="textarea-wrapper">
+                <div class="certificate-display" id="json-protected"></div>
+            </div>
+
+            <div class="trailing-section">
+                <div class="error-display" hidden>
+                    <div class="error-box">
+                        <p><strong>Error:</strong> <span class="error-display-msg"></span></p>
+                    </div>
+                </div>
+
+                <p>Keep that safe, because both the missing information AND the proof to verify
+                it are contained in that certificate.  You can test the certificate by visiting
+                the following URL:</p>
+
+                <div id="url-public"></div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="credits">
+        <p>
+            (<a href="http://blackhighlighter.hostilefork.com">project page</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/">source</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/blob/master/CREDITS.md" target="_blank">credits</a>)
+        </p>
+    </div>
+
+    <script src="widget/blackhighlighter-widget.js"></script>
+    <script src="public/config.js"></script>
+    <script src="public/client-common.js"></script>
+    <script src="public/write.js"></script>
+</body>
+</html>

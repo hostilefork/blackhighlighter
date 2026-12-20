@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+ letters.html - blackhighlighter demo sandbox page
+ Copyright (C) 2009-2026 HostileFork.com
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as
+ published by the Free Software Foundation, either version 3 of the
+ License, or (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU Affero General Public License for more details.
+
+ You should have received a copy of the GNU Affero General Public License
+ along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+   See http://blackhighlighter.hostilefork.com for documentation.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="keywords" content="security transparency accountability redaction">
+    <title>blackhighlighter|LETTERS</title>
+    <link rel="icon" href="public/favicon.ico">
+    <link rel="stylesheet" href="public/demo.css">
+</head>
+<body>
+    <div id="tabs">
+        <ul class="tabs">
+            <li><a href="#tabs-letters">Stored Letters</a></li>
+        </ul>
+
+        <div class="tabs-content" id="tabs-letters">
+
+            <div class="leading-section">
+                <p class="local-store-note" hidden>This copy of the demo is running without a
+                server, so the letters written with it are stored in your browser (in its
+                localStorage).  These are the ones stored in this browser.  Deleting a letter
+                here means its link won't work anymore, so only do that once you're done with it.</p>
+
+                <p class="server-store-note">This copy of the demo is running with a server,
+                so letters aren't stored in your browser.</p>
+            </div>
+
+            <ul id="letters-list" hidden></ul>
+
+            <p id="letters-none" hidden>There are no letters stored in this browser.
+            <a href="write.html">Write one!</a></p>
+
+            <div class="error-display" hidden>
+                <div class="error-box">
+                    <p><strong>Error:</strong> <span class="error-display-msg"></span></p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="credits">
+        <p>
+            (<a href="http://blackhighlighter.hostilefork.com">project page</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/">source</a>,
+            <a href="https://github.com/hostilefork/blackhighlighter/blob/master/CREDITS.md" target="_blank">credits</a>)
+        </p>
+    </div>
+
+    <script src="widget/blackhighlighter-widget.js"></script>
+    <script src="public/config.js"></script>
+    <script src="public/client-common.js"></script>
+    <script src="public/letters.js"></script>
+</body>
+</html>

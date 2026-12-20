@@ -2388,17 +2388,17 @@
             return this.seeProtections(protectionArray, false);
         },
 
-        // Send this widget's commit to the server; see makeCommitments()
+        // Store this widget's commit; see makeCommitments()
 
-        commit: function(base_url, callback) {
-            Blackhighlighter.makeCommitments([this], base_url, callback);
+        commit: function(store, callback) {
+            Blackhighlighter.makeCommitments([this], store, callback);
         },
 
         // Publish this widget's (unmasked) verified protections; see
         // revealSecrets()
 
-        reveal: function(base_url, callback) {
-            Blackhighlighter.revealSecrets([this], base_url, callback);
+        reveal: function(store, callback) {
+            Blackhighlighter.revealSecrets([this], store, callback);
         }
     };
 
@@ -2449,17 +2449,22 @@
 
 
     //
-    // BATCH REVEAL AND COMMIT
+    // STORES
     //
-    // Revealing/committing is something that is not done in a "foreach" loop
-    // with multiple network requests for all the widgets in the set.  So
-    // this batches all those up into one network request.
+    // Commits and reveals are kept in a "store", which has three methods
+    // returning Promises (the same operations as the server's services):
     //
-    // These are thus functions that take an instanceArray, and not methods
-    // directly on the widgets.  Review if widgets should know what server
-    // they are from and hold that as a piece of state information:
+    //     commit(commit_array) -> {commit_id_and_date_array}
+    //     reveal(commit_id_with_reveals_array) -> {reveal_date}
+    //     query(commit_id_array) -> [{commit, reveals}, ...]
     //
-    // https://github.com/hostilefork/blackhighlighter/issues/55
+    // Blackhighlighter.serverStore(base_url) talks to a blackhighlighter
+    // server.  Blackhighlighter.localStore() keeps everything in the
+    // browser's localStorage instead, doing the checks the server would.
+    // (That means letters can only be read in the browser that wrote them.)
+    //
+    // Anywhere a store is expected, a base_url string can be given instead,
+    // meaning serverStore(base_url).
     //
 
     // POST form fields, resolving to the JSON response.  Rejects with an
@@ -2494,11 +2499,213 @@
         );
     }
 
+    Blackhighlighter.serverStore = function (base_url) {
+        return {
+            commit: function (commit_array) {
+                return postForm(exports.makeCommitUrl(base_url), {
+                    'commit_array': exports.escapeNonBreakingSpacesInString(
+                        JSON.stringify(commit_array, null, ' ')
+                    )
+                });
+            },
+
+            // Sent as a JSON string (like commits) rather than form-encoding
+            // the nested arrays, which servers parse lossily.
+
+            reveal: function (commit_id_with_reveals_array) {
+                return postForm(exports.makeRevealUrl(base_url), {
+                    'commit_id_with_reveals_array': JSON.stringify(
+                        commit_id_with_reveals_array
+                    )
+                });
+            },
+
+            query: function (commit_id_array) {
+                var url = base_url + 'query/?commit_ids='
+                    + encodeURIComponent(JSON.stringify(commit_id_array));
+
+                return fetch(url).then(function (response) {
+                    return response.json()
+                        .catch(function () { return {}; })
+                        .then(function (json) {
+                            if (!response.ok) {
+                                throw Error(json.error
+                                    || ('Server error ' + response.status));
+                            }
+                            return json;
+                        });
+                });
+            }
+        };
+    };
+
+    // The localStorage data is {commits: {commit_id: {commit_date, spans}},
+    // reveals: {commit_id: [{sha256, salt, value, reveal_date}, ...]}}
+
+    Blackhighlighter.localStore = function (key) {
+        key = key || 'blackhighlighter';
+
+        function load() {
+            var data = JSON.parse(localStorage.getItem(key) || 'null');
+            return data || {commits: {}, reveals: {}};
+        }
+
+        function save(data) {
+            localStorage.setItem(key, JSON.stringify(data));
+        }
+
+        // Promise.resolve().then() so that exceptions become rejections
+
+        return {
+            commit: function (commit_array) {
+                return Promise.resolve().then(function () {
+                    var commit_date = new Date().toISOString();
+                    var data = load();
+
+                    var commit_id_and_date_array = commit_array.map(
+                        function (commit) {
+                            var commit_id = exports.commitIdFromCommit({
+                                commit_date: commit_date,
+                                spans: commit.spans
+                            });
+                            data.commits[commit_id] = {
+                                commit_date: commit_date,
+                                spans: commit.spans
+                            };
+                            return {
+                                commit_id: commit_id,
+                                commit_date: commit_date
+                            };
+                        }
+                    );
+
+                    save(data);
+                    return {commit_id_and_date_array: commit_id_and_date_array};
+                });
+            },
+
+            reveal: function (commit_id_with_reveals_array) {
+                return Promise.resolve().then(function () {
+                    var reveal_date = new Date().toISOString();
+                    var data = load();
+
+                    commit_id_with_reveals_array.forEach(function (item) {
+                        var commit = data.commits[item.commit_id];
+                        if (!commit) {
+                            throw ClientError(
+                                'No commit with id ' + item.commit_id
+                            );
+                        }
+                        var existing = data.reveals[item.commit_id] || [];
+
+                        item.reveal_array.forEach(function (reveal) {
+                            if (exports.hashOfReveal(reveal) !== reveal.sha256) {
+                                throw ClientError(
+                                    'Reveal does not match its hash '
+                                    + reveal.sha256
+                                );
+                            }
+                            var matched = commit.spans.some(function (span) {
+                                return span.sha256 === reveal.sha256;
+                            });
+                            if (!matched) {
+                                throw ClientError(
+                                    'A reveal hash matched no span in commit.'
+                                );
+                            }
+                            if (existing.some(function (old) {
+                                return old.sha256 === reveal.sha256;
+                            })) {
+                                throw ClientError('Redaction ' + reveal.sha256
+                                    + ' was already published.');
+                            }
+                            existing.push({
+                                sha256: reveal.sha256,
+                                salt: reveal.salt,
+                                value: reveal.value,
+                                reveal_date: reveal_date
+                            });
+                        });
+
+                        data.reveals[item.commit_id] = existing;
+                    });
+
+                    save(data);
+                    return {reveal_date: reveal_date};
+                });
+            },
+
+            query: function (commit_id_array) {
+                return Promise.resolve().then(function () {
+                    var data = load();
+                    return commit_id_array.map(function (commit_id) {
+                        var commit = data.commits[commit_id];
+                        if (!commit) {
+                            throw ClientError(
+                                'There is no letter ' + commit_id
+                                + ' stored in this browser.'
+                            );
+                        }
+                        return {
+                            commit: {
+                                commit_id: commit_id,
+                                commit_date: commit.commit_date,
+                                spans: commit.spans
+                            },
+                            reveals: data.reveals[commit_id] || []
+                        };
+                    });
+                });
+            },
+
+            // Not a server operation: the ids of all stored commits, newest
+            // first, so a page can list them
+
+            list: function () {
+                var commits = load().commits;
+                return Object.keys(commits).sort(function (a, b) {
+                    return commits[b].commit_date
+                        .localeCompare(commits[a].commit_date);
+                });
+            },
+
+            // Also not a server operation: delete a commit and its reveals
+
+            remove: function (commit_id) {
+                var data = load();
+                delete data.commits[commit_id];
+                delete data.reveals[commit_id];
+                save(data);
+            }
+        };
+    };
+
+    function toStore(storeOrUrl) {
+        return (typeof storeOrUrl === 'string')
+            ? Blackhighlighter.serverStore(storeOrUrl)
+            : storeOrUrl;
+    }
+
+
+    //
+    // BATCH REVEAL AND COMMIT
+    //
+    // Revealing/committing is something that is not done in a "foreach" loop
+    // with multiple network requests for all the widgets in the set.  So
+    // this batches all those up into one request.
+    //
+    // These are thus functions that take an instanceArray, and not methods
+    // directly on the widgets.  Review if widgets should know what server
+    // they are from and hold that as a piece of state information:
+    //
+    // https://github.com/hostilefork/blackhighlighter/issues/55
+    //
+
     // On success the widgets switch to show mode with their commit.
     // callback(err) gets null, or an error (a TimestampError if the
     // commit succeeded but the server's clock is off from ours).
 
-    Blackhighlighter.makeCommitments = function (instanceArray, base_url, callback) {
+    Blackhighlighter.makeCommitments = function (instanceArray, store, callback) {
         var clientDate = new Date();
 
         var commit_array = [];
@@ -2511,11 +2718,7 @@
             protections_array.push(commitAndProtections.protections);
         });
 
-        postForm(exports.makeCommitUrl(base_url), {
-            'commit_array': exports.escapeNonBreakingSpacesInString(
-                JSON.stringify(commit_array, null, ' ')
-            )
-        })
+        toStore(store).commit(commit_array)
         .then(function (result) {
             if (
                 result.commit_id_and_date_array.length
@@ -2571,7 +2774,7 @@
     // Publish the (unmasked) verified protections of the widgets.
     // callback(err) gets null on success.
 
-    Blackhighlighter.revealSecrets = function (instanceArray, base_url, callback) {
+    Blackhighlighter.revealSecrets = function (instanceArray, store, callback) {
         var commit_id_with_reveals_array = instanceArray.map(function (instance) {
             // Only the protections that aren't on the server already, and
             // that are in a shown status
@@ -2582,14 +2785,7 @@
             };
         });
 
-        // Sent as a JSON string (like commits) rather than form-encoding
-        // the nested arrays, which servers parse lossily.
-
-        postForm(exports.makeRevealUrl(base_url), {
-            'commit_id_with_reveals_array': JSON.stringify(
-                commit_id_with_reveals_array
-            )
-        })
+        toStore(store).reveal(commit_id_with_reveals_array)
         .then(function () { return null; })
         .then(callback, callback);
     };

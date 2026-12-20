@@ -1,0 +1,54 @@
+# Publish the demo (demo/, with the widget/ files next to it) to GitHub Pages.
+#
+# In the repository's Settings > Pages, set the source to "GitHub Actions".
+# A custom domain is also set there (a CNAME file isn't used when publishing
+# from a workflow).
+
+name: Publish demo
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Assemble site
+        run: |
+          mkdir _site
+          cp demo/*.html _site/
+          cp -r demo/public _site/public
+          cp -r widget _site/widget
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

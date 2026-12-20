@@ -35,15 +35,24 @@ Methods on a widget:
 * `bh.getProtections(includeMasked)` - protections, keyed by hash
 * `bh.getReveals()` - public reveals, keyed by hash
 * `bh.verify(reveals)` - check reveals from a certificate and show them (throws a `Blackhighlighter.ClientError` if they're invalid)
-* `bh.commit(base_url, callback)` - post the commit to the server
-* `bh.reveal(base_url, callback)` - publish the verified protections
+* `bh.commit(store, callback)` - store the commit (the store assigns its date, which is part of the commit_id)
+* `bh.reveal(store, callback)` - publish the verified protections to the store
 * `bh.destroy()`
 
 Functions on the class itself:
 
 * `Blackhighlighter.encodeCertificate(commit_id, reveals)` and `Blackhighlighter.decodeCertificate(string)`
-* `Blackhighlighter.makeCommitments(widgets, base_url, callback)` and `Blackhighlighter.revealSecrets(widgets, base_url, callback)` - commit or reveal several widgets together
+* `Blackhighlighter.makeCommitments(widgets, store, callback)` and `Blackhighlighter.revealSecrets(widgets, store, callback)` - commit or reveal several widgets together
+* `Blackhighlighter.serverStore(base_url)` and `Blackhighlighter.localStore(key)` - see below
 * The shared functions, e.g. `Blackhighlighter.hashOfReveal()`, `Blackhighlighter.trimAllWhitespace()`, and the error types `ClientError` and `TimestampError`
+
+### Stores
+
+Commits and reveals are kept in a "store": an object with `commit(commit_array)`, `reveal(commit_id_with_reveals_array)` and `query(commit_id_array)` methods returning Promises.  There are two:
+
+* `Blackhighlighter.serverStore(base_url)` - a server using the blackhighlighter npm package, with its services at `base_url + 'commit/'`, `'reveal/'` and `'query/'`.  Passing a `base_url` string wherever a store is expected means this.
+
+* `Blackhighlighter.localStore(key)` - the browser's localStorage (under `key`), doing the same checks a server would.  It needs no server, but letters can only be read in the browser that wrote them, and their dates come from that browser's clock.  It also has `list()`, giving the stored commit_ids (newest first), and `remove(commit_id)`.
 
 Details are subject to change, and feedback is welcome.
 
