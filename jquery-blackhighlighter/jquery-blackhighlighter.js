@@ -2729,9 +2729,12 @@
 
             url: reveal_url,
 
-            // sends as UTF-8
+            // Sent as a JSON string (like commits) rather than letting jQuery
+            // form-encode the nested arrays, which servers parse lossily.
             data: {
-                'commit_id_with_reveals_array': commit_id_with_reveals_array
+                'commit_id_with_reveals_array': JSON.stringify(
+                    commit_id_with_reveals_array
+                )
             },
 
             success: function (resultJson) {
@@ -2803,6 +2806,11 @@
             update: function() { }
         }
     }, $.blackhighlighter || {});
+
+    // Also make the shared (non-UI) exports available as $.blackhighlighter.xxx
+    // for pages that load this with a plain <script> tag instead of AMD.
+
+    $.extend($.blackhighlighter, exports);
 
 
 ////////////////////////////////////////////////////////////////////////////////
