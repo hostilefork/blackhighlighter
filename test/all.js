@@ -23,11 +23,11 @@
 // COMMON ROUTINES BETWEEN CLIENT AND SERVER
 //
 // In order to reduce the total number of files that clients need to use, the
-// common code between the client and server lives inside the jquery widget.
-// Loaded from Node, it skips the jQuery parts and just returns those.
+// common code between the client and server lives inside the widget's file.
+// Loaded from Node, it skips the browser parts and just returns those.
 //
 
-var common = require('../jquery-blackhighlighter/jquery-blackhighlighter.js');
+var common = require('../widget/blackhighlighter-widget.js');
 
 var blackhighlighter = require('../blackhighlighter.js');
 
