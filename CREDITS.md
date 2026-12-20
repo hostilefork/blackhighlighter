@@ -11,15 +11,9 @@ Those dependencies--such as jQuery UI--are not required to use the redaction wid
 
 **Blackhighlighter Server**
 
-* [Node.JS](http://nodejs.org/) *(read [license](https://raw.github.com/joyent/node/v0.10.12/LICENSE))*
+* [Node.JS](http://nodejs.org/) *(read [license](https://github.com/nodejs/node/blob/main/LICENSE))*
 
-* [Express](http://expressjs.com/) *(MIT license)*
-
-* [MongoDB](http://www.mongodb.org/) *(Affero GPL license)*
-
-* [Q Promise Library](https://github.com/kriskowal/q) *(MIT license)*
-
-* [underscore.js](http://underscorejs.org/) *(MIT license)*
+* [SQLite](https://sqlite.org/) *(public domain)* - Built into Node.js as `node:sqlite`, not required as a dependency.
 
 
 **jquery-blackhighlighter Widget**
@@ -33,9 +27,7 @@ Those dependencies--such as jQuery UI--are not required to use the redaction wid
 
 **Testing**
 
-* [NPM test package](https://www.npmjs.org/package/test) *(MIT license)*
-
-* [Travis](https://travis-ci.org/)
+* Node.js built-in test runner (`node:test`)
 
 
 **Version Control**

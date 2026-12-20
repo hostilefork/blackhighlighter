@@ -17,29 +17,20 @@
         "transparency",
         "accountability"
     ],
-    "dependencies": {
-        "requirejs": "2.2.0",
-        "body-parser": "1.15.0",
-        "express": ">=3.0.0",
-        "mongodb": "5.5.0",
-        "underscore": "1.8.3",
-        "q": "1.4.1"
-    },
+    "dependencies": {},
     "noAnalyze": true,
     "devDependencies": {},
     "bundleDependencies": [],
     "license": "AGPL",
     "engines": {
-        "node": ">=20"
+        "node": ">=22.13"
     },
     "scripts": {
         "test": "node test/all.js"
     },
-    "_comment_BewareHidden.IgnoreFiles": "https://github.com/jrburke/requirejs/issues/541",
     "files": [
         "index.js",
         "blackhighlighter.js",
-        "jquery-fake.js",
         "jquery-blackhighlighter"
     ]
 }

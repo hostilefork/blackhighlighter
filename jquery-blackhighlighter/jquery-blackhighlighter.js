@@ -35,6 +35,11 @@
     if (typeof define === 'function' && define.amd) {
         define([ 'jquery'], factory);
     }
+    else if (typeof module === 'object' && module.exports) {
+        // Node.js: no jQuery, just the shared non-UI exports (hashing, etc.)
+
+        module.exports = factory({isFakeJquery: true});
+    }
     else {
         factory(jQuery);
     }

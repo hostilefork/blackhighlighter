@@ -13,9 +13,9 @@ For philosophy, videos, and more articles about the project, see [http://blackhi
 
 This package contains two key source files:
 
-* `blackhighlighter.js` - The server side logic for committing, retreiving, and revealing blackhighlighter commits.  Commits are stored in a MongoDB database.
+* `blackhighlighter.js` - The server side logic for committing, retreiving, and revealing blackhighlighter commits.  Commits and reveals are stored in a SQLite database, using the `node:sqlite` module built into Node.js (22.13 or later), so there is nothing else to install.
 
-* `jquery-blackhighlighter/jquery-blackhighlighter.js` - Code implementing the jQuery widget, as well as shared code loaded as a dependency by blackhighlighter.js.  In order to avoid an *actual* dependency on jQuery in the Node code, a "fake" stub is loaded server-side (jquery-fake.js).
+* `jquery-blackhighlighter/jquery-blackhighlighter.js` - Code implementing the jQuery widget, as well as shared code loaded as a dependency by blackhighlighter.js.  When loaded with `require()` in Node, it skips the jQuery parts and only returns the shared code (hashing, etc.), so there is no dependency on jQuery server-side.
 
 The 1.0 goal is to release a functional letter-writing service built on the blackhighlighter package.  That is currently the demo service at blackhighlighter.org; which has a GitHub repository here:
 
@@ -24,12 +24,12 @@ https://github.com/hostilefork/blackhighlighter.org
 
 # USAGE
 
-To include and configure blackhighlighter on the server side, you will need a [MongoDB database URI](http://api.mongodb.org/java/current/com/mongodb/MongoURI.html) where commits and reveals will be read/written:
+To include and configure blackhighlighter on the server side, give it the path of a SQLite database file where commits and reveals will be read/written (it is created if it doesn't exist).  If you don't configure a path, an in-memory database is used, which is lost when the process exits.
 
     var blackhighlighter = require('blackhighlighter');
 
     blackhighlighter.configure({
-        mongoConnectURI: "http://..."
+        databasePath: "/path/to/blackhighlighter.db"
     });
 
 You can serve the `jquery-blackhighlighter.js` and `jquery-blackhighlighter.css` files from directly inside of `./node_modules/blackhighlighter`.  The path to those files is given with `blackhighlighter.pathForJqueryBlackhighlighter()`.  So for instance:

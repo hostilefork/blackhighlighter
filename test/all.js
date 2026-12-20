@@ -19,55 +19,17 @@
 //
 
 
-// 
-// CONFIGURE REQUIREJS
-//
-// Explanation and griping about requirejs and JS modularization in general:
-//
-//     http://blog.hostilefork.com/sharing-code-client-server-nodejs/
-//
-
-var requirejs = require('requirejs');
-
-requirejs.config({
-    // Use node's special variable __dirname to
-    // get the directory containing this file.
-    // Useful if building a library that will
-    // be used in node but does not require the
-    // use of node outside
-    // https://github.com/jrburke/requirejs/issues/150
-
-    baseUrl: __dirname,
-
-    // Pass the top-level main.js/index.js require
-    // function to requirejs so that node modules
-    // are loaded relative to the top-level JS file.
-
-    nodeRequire: require,
-    
-    // Note: do not include the '.js' at the end of these paths!
-
-    paths: {
-        'jquery-blackhighlighter':
-            '../jquery-blackhighlighter/jquery-blackhighlighter',
-
-        // http://stackoverflow.com/q/22471822
-
-        'jquery': '../jquery-fake'
-    }
-});
-
-
-
 //
 // COMMON ROUTINES BETWEEN CLIENT AND SERVER
 //
 // In order to reduce the total number of files that clients need to use, the
 // common code between the client and server lives inside the jquery widget.
-// Since the server doesn't use jQuery, a "fake" jQuery is used instead.
+// Loaded from Node, it skips the jQuery parts and just returns those.
 //
 
-var common = requirejs('jquery-blackhighlighter');
+var common = require('../jquery-blackhighlighter/jquery-blackhighlighter.js');
+
+var blackhighlighter = require('../blackhighlighter.js');
 
 
 // DATA FORMAT NOTES
@@ -189,6 +151,84 @@ exports['test that logs all failures'] = function(assert) {
         'non-Latin-1 characters hash distinctly'
     );
 }
+
+
+// Round trip through the server-side storage (in-memory SQLite database)
+
+exports['test commit, read, and reveal on the server'] = function(assert) {
+
+    blackhighlighter.configure({databasePath: ':memory:'});
+
+    function call(fn, arg) {  // the API is callback-style, but synchronous
+        var result;
+        fn(arg, function (err, res) {
+            if (err) throw err;
+            result = res;
+        });
+        return result;
+    }
+
+    function callExpectingClientError(fn, arg, message) {
+        var error = null;
+        fn(arg, function (err) { error = err; });
+        assert.ok(error instanceof blackhighlighter.ClientError, message);
+    }
+
+    var secret = {salt: 'a1b2c3', value: 'Secret \u20AC'};
+    secret.sha256 = common.hashOfReveal(secret);
+
+    var spans = [
+        'Public ', {display_length: 8, sha256: secret.sha256}, ' text\n'
+    ];
+
+    var committed = call(blackhighlighter.makeCommitments, [{spans: spans}]);
+    var commit_id = committed.commit_id_and_date_array[0].commit_id;
+    var commit_date = committed.commit_id_and_date_array[0].commit_date;
+
+    assert.equal(
+        commit_id,
+        common.commitIdFromCommit({commit_date: commit_date, spans: spans}),
+        'server commit_id matches what the client would calculate'
+    );
+
+    var read = call(blackhighlighter.getCommitsWithReveals, [commit_id]);
+    assert.deepEqual(read[0].commit.spans, spans, 'spans read back intact');
+    assert.deepEqual(read[0].reveals, [], 'nothing revealed yet');
+
+    callExpectingClientError(
+        blackhighlighter.revealSecrets,
+        [{commit_id: commit_id, reveal_array: [
+            {salt: secret.salt, value: 'Forged', sha256: secret.sha256}
+        ]}],
+        'server rejects a reveal whose value does not match the hash'
+    );
+
+    callExpectingClientError(
+        blackhighlighter.makeCommitments,
+        [{spans: spans, extra: 'junk'}],
+        'server rejects malformed commits with a ClientError'
+    );
+
+    call(blackhighlighter.revealSecrets,
+        [{commit_id: commit_id, reveal_array: [secret]}]
+    );
+
+    read = call(blackhighlighter.getCommitsWithReveals, [commit_id]);
+    assert.equal(read[0].reveals.length, 1, 'one reveal stored');
+    assert.equal(read[0].reveals[0].value, secret.value, 'reveal value kept');
+
+    callExpectingClientError(
+        blackhighlighter.revealSecrets,
+        [{commit_id: commit_id, reveal_array: [secret]}],
+        'the same redaction cannot be revealed twice'
+    );
+
+    callExpectingClientError(
+        blackhighlighter.getCommitsWithReveals,
+        ['no-such-commit'],
+        'reading an unknown commit_id is a ClientError'
+    );
+};
 
 
 // Run with Node's built-in test runner (`node --test` or `npm test`).  The
