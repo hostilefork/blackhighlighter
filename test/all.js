@@ -37,48 +37,49 @@ var blackhighlighter = require('../blackhighlighter.js');
 // See http://blackhighlighter.hostilefork.com
 // "PublicOne PublicTwo [HiddenOne] PublicThree [HiddenTwo] PublicFour"
 //
-// The commit looks like this, and when put into the database it will
-// have added to it a MongoDB _id as well as a commit_date
+// The client sends a commit of just the spans.  Each protected part is
+// replaced by its length in characters and a hash (see reveals below):
 //
 // { "spans": [
 //      "PublicOne PublicTwo ",
-//      { "display_length": 11, "sha256": "c7363c3e5fb8fab684146fbb22cd0ef462e1f90e7fd52ef65c43c71da44435ce" },
+//      { "display_length": 9, "sha256": "Mpm0JwFJZ2LD-vWq2yJXDeMX8rk7awn4vWjwzLRQLjM~" },
 //      " PublicThree ",
-//      { "display_length": 11, "sha256": "c7363c3e5fb8fab684146fbb22cd0ef462e1f90e7fd52ef65c43c71da44435ce" },
-//      " PublicFour"
+//      { "display_length": 9, "sha256": "q_MhBu6t2ccSkPxq_0ckOSD7CMmQr30DP8zDbSi_hkQ~" },
+//      " PublicFour\n"
 //  ] }
+//
+// The server adds a commit_date (an ISO 8601 string), and the commit_id
+// is the SHA-256 hash of the canonical JSON of {commit_date, spans} (see
+// canonicalJsonFromCommit()).  It's stored in the SQLite database's
+// commits table under that commit_id.  Hashes are Base64 using the URL-safe
+// alphabet, with `~` in place of `=` padding.
 //
 // We must be able to check that the server doesn't change the content
 // of the commit out from under you.  Additionally, a client who *only*
-// has been given a URL needs to be able to do this check.  That means
-// the URL must encode enough information to test an unrevealed commit.
-// To do this, we make a cryptographic hash of a string made by
-// appending together the spans along with the commit_date.
+// has been given a URL needs to be able to do this check.  Since the URL
+// contains the commit_id, the client can recompute the hash of what the
+// server sends back and compare.
 //
 // (Note: Because letters without redactions do not have reveal
 // certificates, the only thing differentiating two unredacted letters
 // is the commit_date.  Hence the client cannot know the actual URL
 // until after the server has decided the commit time.)
 //
-// A single revealJson looks like this, and when put into the database
-// it will have added to it a mongodb _id as well as a commit_date
+// A reveal (or "protection", before it's revealed) has the hidden value
+// and a random salt, and its sha256 is the hash of salt + value (as UTF-8):
 //
 // {
-//     "commit_id": "4f89521b67032a424a000002",
-//     "reveals": [
-//          [
-//              value: "HiddenOne",
-//              salt: "26716853c86b247fc81834822b0ca058",
-//              sha256: "c7363c3e5fb8fab684146fbb22cd0ef462e1f90e7fd52ef65c43c71da44435ce"
-//          ], [
-//              value: "HiddenTwo",
-//              salt: "26716853c86b247fc81834822b0ca058",
-//              sha256: "c7363c3e5fb8fab684146fbb22cd0ef462e1f90e7fd52ef65c43c71da44435ce"
-//          ]
-//      ]
+//     "value": "HiddenOne",
+//     "salt": "84483aa391a502ded0baad464bb8e908",
+//     "sha256": "Mpm0JwFJZ2LD-vWq2yJXDeMX8rk7awn4vWjwzLRQLjM~"
 // }
 //
-// (Note: Hash values are made up, will fix in real documentation.)
+// A certificate is Base64 of the JSON {commit_id, reveals: [...]}.  To
+// reveal publicly, the client sends [{commit_id, reveal_array: [...]}],
+// and the server checks each hash against the commit's placeholders before
+// storing it in the reveals table with a reveal_date.
+//
+// (The values above are the test vectors used below.)
 
 
 // using assert passed to the test function that just logs failures
