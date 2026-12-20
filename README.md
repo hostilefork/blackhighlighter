@@ -1,6 +1,6 @@
 ![Blackhighlighter logo](https://raw.github.com/hostilefork/blackhighlighter/master/blackhighlighter-logo.png)
 
-Blackhighlighter combines novel editing with in-browser cryptography to facilitate new ways of communicating.  It is packaged as a jQuery widget *(with no other dependencies)*, along with a server library that can be integrated into Node.JS projects as an [npm module](https://www.npmjs.org/package/blackhighlighter).
+Blackhighlighter combines novel editing with in-browser cryptography to facilitate new ways of communicating.  It is packaged as a plain JavaScript widget *(with no dependencies)*, along with a server library that can be integrated into Node.JS projects as an [npm module](https://www.npmjs.org/package/blackhighlighter).
 
 The best way to understand the idea is to see a running demo of a site that incorporates it.  So please visit:
 
@@ -15,7 +15,7 @@ This package contains two key source files:
 
 * `blackhighlighter.js` - The server side logic for committing, retreiving, and revealing blackhighlighter commits.  Commits and reveals are stored in a SQLite database, using the `node:sqlite` module built into Node.js (22.13 or later), so there is nothing else to install.
 
-* `jquery-blackhighlighter/jquery-blackhighlighter.js` - Code implementing the jQuery widget, as well as shared code loaded as a dependency by blackhighlighter.js.  When loaded with `require()` in Node, it skips the jQuery parts and only returns the shared code (hashing, etc.), so there is no dependency on jQuery server-side.
+* `widget/blackhighlighter-widget.js` - Code implementing the browser widget, as well as shared code loaded as a dependency by blackhighlighter.js.  When loaded with `require()` in Node, it skips the widget and only returns the shared code (hashing, etc.).
 
 The 1.0 goal is to release a functional letter-writing service built on the blackhighlighter package.  That is currently the demo service at blackhighlighter.org; which has a GitHub repository here:
 
@@ -32,10 +32,10 @@ To include and configure blackhighlighter on the server side, give it the path o
         databasePath: "/path/to/blackhighlighter.db"
     });
 
-You can serve the `jquery-blackhighlighter.js` and `jquery-blackhighlighter.css` files from directly inside of `./node_modules/blackhighlighter`.  The path to those files is given with `blackhighlighter.pathForJqueryBlackhighlighter()`.  So for instance:
+You can serve the `blackhighlighter-widget.js` and `blackhighlighter-widget.css` files from directly inside of `./node_modules/blackhighlighter`.  The path to those files is given with `blackhighlighter.pathForWidget()`.  So for instance:
 
-    app.use("/public/js/jquery-blackhighlighter",
-        express.static(blackhighlighter.pathForJqueryBlackhighlighter())
+    app.use("/public/widget",
+        express.static(blackhighlighter.pathForWidget())
     );
 
 For the moment, there are expectations on the URL suffixes of the REST services hardcoded in the widget (relative to a `base_url` you pass it).  See this issue for discussion:

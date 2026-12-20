@@ -6,7 +6,7 @@ Note that the demonstration site at blackhighlighter.org has its own list of cre
 
 https://github.com/hostilefork/blackhighlighter.org/blob/master/CREDITS.md
 
-Those dependencies--such as jQuery UI--are not required to use the redaction widget on your pages, nor for posting/retrieval on the server side.  (The only dependency for the client widget is jQuery.)
+Those dependencies are not required to use the redaction widget on your pages, nor for posting/retrieval on the server side.  (The client widget has no dependencies.)
 
 
 **Blackhighlighter Server**
@@ -16,9 +16,7 @@ Those dependencies--such as jQuery UI--are not required to use the redaction wid
 * [SQLite](https://sqlite.org/) *(public domain)* - Built into Node.js as `node:sqlite`, not required as a dependency.
 
 
-**jquery-blackhighlighter Widget**
-
-* [jQuery](http://jquery.com/) *(MIT license)*
+**Blackhighlighter Widget**
 
 * [jsSHA2](http://anmar.eu.org/projects/jssha2/) *(BSD license)* - Encapsulated in source, not required as a dependency.
 

@@ -1,33 +1,55 @@
-### jquery-blackhighlighter
+### blackhighlighter widget
 
-In 2009 the blackhighlighter system was somewhat monolithic, without any concept that you would be able to embed the widget onto sites other than blackhighlighter.com.  However, the jQuery plugin ecology blossomed, and it began to make sense to try and rope off "just the functionality" of giving the blackhighlighter behavior to a div on any page.
+In 2009 the blackhighlighter system was somewhat monolithic, without any concept that you would be able to embed the widget onto sites other than blackhighlighter.com.  It was later roped off into a jQuery plugin providing "just the functionality" of giving the blackhighlighter behavior to a div on any page.  It is now plain JavaScript, with no dependencies.
 
 
 ### Dependencies
 
-The dependencies for the plugin have been minimized to *only* jQuery, so you should be able to put blackhighlighter widgets into any page that uses jQuery.
+None.  Include the script and stylesheet, and the global `Blackhighlighter` is defined:
 
-You can also include the plugin in environments like Node.JS that do not have jQuery available, if all you want is the common functions offered by `.exports`.  These are written in raw JavaScript and used by the blackhighlighter server.
+    <link rel="stylesheet" href="blackhighlighter-widget.css">
+    <script src="blackhighlighter-widget.js"></script>
+
+You can also `require()` the file in Node.js, if all you want is the common functions (hashing, the canonical form of commits, generating the HTML for a letter).  These don't touch the DOM, and are used by the blackhighlighter server.
 
 
 ### API
 
-Initialization is always done on an existing `div`.  If your div has `id="myid"`, then starting a widget is as easy as:
+A widget is always created on an existing `div`:
 
-    $('#myid').blackhighlighter({mode: 'edit'});
+    var bh = new Blackhighlighter(document.getElementById('myid'), {
+        mode: 'compose',
+        update: function (bh) { /* called when the content changes */ }
+    });
 
-Central is that there are four "modes" for a blackhighlighter widget: `edit`, `protect`, `show`, and `reveal`.  The behaviors of these modes are laid out methodically in the sandbox demo.  However, the widget can switch modes in place, via the mode option, such as with:
+There are four "modes" for a widget: `compose`, `protect`, `show`, and `reveal`.  The behaviors of these modes are laid out methodically in the sandbox demo.  The widget can switch modes in place:
 
-    $('#myid').blackhighlighter('option', 'mode', 'protect');
+    bh.setMode('protect');
 
-The API is patterned somewhat after jQuery-UI, under the assumption that they know what they're doing.  So properties of the widget are exposed under 'option', methods are done by strings other than 'option' as the first parameter.
+To start a widget on an existing letter, pass `mode: 'show'` with the `commit` and any public `reveals` (as returned by the server's query).  The widget draws the letter itself.
+
+Methods on a widget:
+
+* `bh.mode` - the current mode
+* `bh.getCommit()` - the commit (`null` in compose mode if there's no content)
+* `bh.getProtections(includeMasked)` - protections, keyed by hash
+* `bh.getReveals()` - public reveals, keyed by hash
+* `bh.verify(reveals)` - check reveals from a certificate and show them (throws a `Blackhighlighter.ClientError` if they're invalid)
+* `bh.commit(base_url, callback)` - post the commit to the server
+* `bh.reveal(base_url, callback)` - publish the verified protections
+* `bh.destroy()`
+
+Functions on the class itself:
+
+* `Blackhighlighter.encodeCertificate(commit_id, reveals)` and `Blackhighlighter.decodeCertificate(string)`
+* `Blackhighlighter.makeCommitments(widgets, base_url, callback)` and `Blackhighlighter.revealSecrets(widgets, base_url, callback)` - commit or reveal several widgets together
+* The shared functions, e.g. `Blackhighlighter.hashOfReveal()`, `Blackhighlighter.trimAllWhitespace()`, and the error types `ClientError` and `TimestampError`
 
 Details are subject to change, and feedback is welcome.
 
 
 ### Minification
 
-At time of writing this initial README, there is no automatic toolchain step for minification.  If someone expresses interest in this as a priority, I'll add it.  
+There is no automatic toolchain step for minification.  If someone expresses interest in this as a priority, I'll add it.
 
 https://github.com/hostilefork/blackhighlighter/issues/40
-

@@ -1,6 +1,6 @@
 //
-// jquery-blackhighlighter.js
-// Copyright (C) 2009-2014 HostileFork.com
+// blackhighlighter-widget.js
+// Copyright (C) 2009-2026 HostileFork.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU Affero General Public License as
@@ -23,38 +23,29 @@
 
 
     //
-    // REQUIREJS AND MODULE PATTERN FOR WIDGET
+    // MODULE PATTERN
     //
-    // Basic structure borrowed from:
+    // In a browser, loading this with a <script> tag defines the global
+    // `Blackhighlighter` (the widget class, which also carries the shared
+    // functions like Blackhighlighter.hashOfReveal).
     //
-    // https://github.com/bgrins/ExpandingTextareas
+    // In Node.js, require() gives just the shared functions, which the
+    // server uses for its hashing and validation.
+    //
 
-(function(factory) {
-    // Add jQuery via AMD registration or browser globals
-
-    if (typeof define === 'function' && define.amd) {
-        define([ 'jquery'], factory);
-    }
-    else if (typeof module === 'object' && module.exports) {
-        // Node.js: no jQuery, just the shared non-UI exports (hashing, etc.)
-
-        module.exports = factory({isFakeJquery: true});
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) {
+        module.exports = factory();
     }
     else {
-        factory(jQuery);
+        root.Blackhighlighter = factory();
     }
-}(function ($) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function () {
 
     // http://stackoverflow.com/questions/1335851/
     // http://stackoverflow.com/questions/4462478/
 
     "use strict";
-
-    // Mask global underscore library in browser in order to avoid any
-    // underscore-dependent code creeping in.
-
-    var _ = null;
-
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -391,8 +382,8 @@
     //
     // HTML ESCAPING
     //
-    // _.escape() is in underscore.js with no equivalent in jQuery; this native
-    // implementation can be used in shared code between widget and server.
+    // A native implementation that can be used in shared code between the
+    // widget and the server.
     //
     // http://stackoverflow.com/a/12034334/211160
     //
@@ -519,29 +510,15 @@
     //
     // EXPORTED API
     //
-    // What we return from this RequireJS "module function" is an object
-    // whose contents represent that which we wish to export to the browser
-    // or to NodeJS.  Though blackhighlighter can be loaded in the browser
-    // with a jQuery dependency, it can also be loaded in Node.JS passing in
-    // jQuery of null just to get the common non-UI functions.
+    // These are the functions shared between the browser and the server
+    // (hashing, the canonical form of commits, generating the HTML for a
+    // letter).  In Node.js, require() returns just this object.  In the
+    // browser they are also available on the widget class, for instance as
+    // Blackhighlighter.hashOfReveal().
     //
-    // It should be noted that for the blackhighlighter widget itself, the
-    // functionality is exported by adding onto the jQuery ($) entity
-    // a .blackhighlighter() function.  That is not an option for exporting
-    // common routines to Node.JS as there is no jQuery, and the
-    // require("jquery.blackhighlighter") has to return something AND not
-    // trigger any calls to jQuery because it will be null.
+    // Since the server has no DOM:
     //
-    // Note that because the server-side doesn't use jQuery, and the client
-    // side doesn't require underscore:
-    //
-    //       **** THIS SECTION MUST BE NATIVE JAVASCRIPT! ****
-    //       **** THAT MEANS NO CALLS TO $() OR _.xxxxx() ****
-    //
-    // Although there is a forEach in ECMAscript 5, there's no real reason
-    // to use it until warranted... just a simple old FOR will do.
-    //
-    // http://stackoverflow.com/a/9329476/211160
+    //       **** THIS SECTION MUST NOT USE THE DOM (document, etc.) ****
     //
 
     var exports = {
@@ -819,10 +796,73 @@
         }
     };
 
-    // Stop here if we don't have jQuery - all we want is the exports
+    // In Node.js there is no DOM, so all we want is the shared exports
 
-    if ($.isFakeJquery) {
+    if (typeof document === 'undefined') {
         return exports;
+    }
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+
+    //
+    // DOM HELPERS
+    //
+
+    var TEXT_NODE = 3;
+    var ELEMENT_NODE = 1;
+
+    function isTag (node, tag) {
+        return !!node
+            && node.nodeType === ELEMENT_NODE
+            && node.tagName.toLowerCase() === tag;
+    }
+
+    function hasClass (node, cls) {
+        return !!node
+            && node.nodeType === ELEMENT_NODE
+            && node.classList.contains(cls);
+    }
+
+    // Replace an element with its own contents
+
+    function unwrap (element) {
+        element.replaceWith.apply(element, Array.from(element.childNodes));
+    }
+
+    // Wrap a run of sibling nodes in a new <div>
+
+    function wrapAllInDiv (nodes) {
+        if (nodes.length === 0) {
+            return;
+        }
+        var div = document.createElement('div');
+        nodes[0].before(div);
+        div.append.apply(div, nodes);
+    }
+
+    // Count of preceding siblings (including text nodes)
+
+    function indexIncludingTextNodes (node) {
+        var n = 0;
+        while ((node = node.previousSibling)) {
+            n++;
+        }
+        return n;
+    }
+
+    function placeholderHash (span) {
+        var hashSpan = span.querySelector('span.placeholder-sha256');
+        return hashSpan ? hashSpan.textContent : '';
+    }
+
+    function placeholderSpans (root) {
+        return root.querySelectorAll('span.placeholder');
+    }
+
+    function deepClone (obj) {
+        return JSON.parse(JSON.stringify(obj));
     }
 
 
@@ -834,33 +874,50 @@
     //
     // While there is a DOM element in the tree representing the
     // contenteditable div, there is also a separate object representing the
-    // properties of a blackhighlighter instance attached to that div.  I'm
-    // not entirely sure about the advantages or disadvantages of this vs.
-    // using jQuery .data() attached to the element (is that always cleared
-    // when you unplug an element from the DOM?) but it works.
+    // properties of a blackhighlighter instance attached to that div:
     //
-    // One of these objects is instantiated whenever you call something like
-    // $el.blackhighlighter({option: value}); and the instance lasts until
-    // you call $el.blackhighlighter("destroy");
+    //     var bh = new Blackhighlighter(div, {mode: 'compose'});
+    //
+    // The instance lasts until you call bh.destroy()
+    //
+    // Options are:
+    //
+    //     mode: 'compose' (the default), 'protect', or 'show'
+    //     commit: the commit to show (required for, and only for, 'show')
+    //     reveals: publicly revealed protections for the commit, if any
+    //     update: function(bh) called whenever content or protections change
     //
 
-    var Blackhighlighter = function($div, opts) {
+    var registry = new WeakMap();  // div => Blackhighlighter instance
+
+    var Blackhighlighter = function (div, opts) {
+        if (!(this instanceof Blackhighlighter)) {
+            throw ClientError("Use: new Blackhighlighter(div, options)");
+        }
+
+        if (registry.has(div)) {
+            throw ClientError("That div already has a Blackhighlighter");
+        }
+
+        opts = Object.assign({
+            mode: 'compose',
+            commit: null,
+            reveals: null,
+            update: null
+        }, opts);
+
         var instance = this;
-        Blackhighlighter._registry.push(instance);
 
-        instance.$div = $div;
+        instance.div = div;
+        registry.set(div, instance);
 
-        // keep track of if we added it to take it off?
-
-        $div.addClass("blackhighlighter");
+        div.classList.add("blackhighlighter");
 
         if (opts.mode === 'show') {
-            if (opts.commit) {
-                instance.commit = opts.commit;
-            }
-            else {
+            if (!opts.commit) {
                 throw ClientError("Starting a blackhighlighter in show mode requires a commit in the options");
             }
+            instance.commit = opts.commit;
         }
         else {
             if (opts.commit) {
@@ -875,74 +932,47 @@
         // Protections are local reveals in the show/reveal modes
 
         instance.protections = {};
-
-        // REVIEW: should we force a check of the hashes here to give a client
-        // error if they pass in bad reveals, or is it okay to throw the
-        // error later?
-
         instance.reveals = {};
-        if (opts.reveals) {
-            $.each(opts.reveals, function(idx, reveal) {
-                if (reveal.sha256 in instance.reveals) {
-                    throw ClientError("Duplicate reveal hash passed into blackhighlighter");
-                }
-                instance.reveals[reveal.sha256] = reveal;
-            });
-        }
+
+        instance._onUpdate = opts.update;
+
+        // Listeners are bound once, so they can be removed again later
+
+        instance._listeners = {
+            input: instance.update.bind(instance),
+            click: instance._clickListener.bind(instance),
+            inkOn: instance._inkOnListener.bind(instance),
+            inkOff: instance._inkOffListener.bind(instance)
+        };
+
+        // When the content of the text area is modified, we want to give
+        // an update notification to clients of the widget.
+
+        div.addEventListener('input', instance._listeners.input);
+
+        // Clicks on placeholder spans (to protect, unprotect, or mask) are
+        // all handled by one listener on the div.
+
+        div.addEventListener('click', instance._listeners.click);
 
         // Set the mode (needs the commit/protections to update titles)
 
         instance.setMode(opts.mode, true);
 
-        // When the content of the text area is modified, we want to give
-        // an update notification to clients of the widget.
-        //
-        // REVIEW: Should we use the .trigger mechanism to offer all
-        // of our events, or is it better to pass the functions in as
-        // parameters to the config?
-        //
-        // http://stackoverflow.com/a/6263537/211160
-        
-        instance.$div.on('focus', function() {
-            var $this = $(this);
-            $this.data('before', $this.html());
-            return $this;
-        });
+        // In show mode, draw the letter.  Any public reveals are checked
+        // against the commit's hashes, like any other certificate.
 
-        instance.$div.on('blur keyup paste input', function() {
-            var $this = $(this);
-            if ($this.data('before') !== $this.html()) {
-                $this.data('before', $this.html());
-                $this.trigger('change');
-            }
-            return $this;
-        });
+        if (opts.mode === 'show') {
+            var seen = {};
+            (opts.reveals || []).forEach(function (reveal) {
+                if (reveal.sha256 in seen) {
+                    throw ClientError("Duplicate reveal hash passed into blackhighlighter");
+                }
+                seen[reveal.sha256] = true;
+            });
 
-        // We need some kind of updating/event model so that clients can
-        // know at least if someone has redacted or unredacted...or typed
-        // into the widget.
-
-        instance.$div.on('change', function() {
-            instance.update();
-            return true;
-        });
-
-        if (opts.update) $div.bind("update.blackhighlighter", opts.update);
-    };
-
-    // Stores (active) `Blackhighlighter` instances
-    // Destroyed instances are removed
-
-    Blackhighlighter._registry = [];
-
-    // Returns the `Blackhighlighter` instance given a DOM node
-
-    Blackhighlighter.getInstance = function(div) {
-        var $divs = $.map(Blackhighlighter._registry, function(instance) {
-                return instance.$div[0];
-            }),
-            index = $.inArray(div, $divs);
-        return index > -1 ? Blackhighlighter._registry[index] : null;
+            instance.seeProtections(opts.reveals || [], true);
+        }
     };
 
 
@@ -951,42 +981,65 @@
 
     Blackhighlighter.prototype = {
 
-        // Attaches input events
-        // Only attaches `keyup` events if `input` is not fully suported
-
-        /* attach: function() {
-            var events = 'input.blackhighlighter change.blackhighlighter',
-                _this = this;
-            if(!inputSupported) events += ' keyup.blackhighlighter';
-            this.$textarea.bind(events, function() { _this.update(); });
-        },*/
-
-        // In "expanding" (the plugin I modeled after), this would update the
-        // clone and trigger an event.  I'm using it just to say when things
-        // get protected or unprotected.  Enhance event model later when I
-        // understand it better
+        // Notify the client (if it asked) that things have changed: text has
+        // been typed, or something was protected or unprotected.
 
         update: function() {
-
-            // Use `triggerHandler` to prevent conflicts with `update`
-            // in Prototype.js
-
-            this.$div.triggerHandler("update.blackhighlighter");
+            if (this._onUpdate) {
+                this._onUpdate.call(this.div, this);
+            }
         },
 
-        // Tears down the plugin on the object
+        // Tears down the widget on the div
 
         destroy: function() {
-            var index = $.inArray(this, Blackhighlighter._registry);
-            if (index > -1) Blackhighlighter._registry.splice(index, 1);
+            var div = this.div;
 
-            // REVIEW: clean up any contenteditable or events?
-            // version of setMode for targeting an undefined mode to help?
+            clearInterval(this.blinkTimer);
 
-            // can pass more in string, space-delimited
+            div.removeEventListener('input', this._listeners.input);
+            div.removeEventListener('click', this._listeners.click);
+            div.removeEventListener('mousedown', this._listeners.inkOn);
+            div.removeEventListener('mouseup', this._listeners.inkOff);
+            div.removeEventListener('mouseleave', this._listeners.inkOff);
 
-            this.$div.unbind('update.blackhighlighter');
+            div.removeAttribute('contenteditable');
+            div.classList.remove(
+                'blackhighlighter',
+                'blackhighlighter-' + this.mode,
+                'blackhighlighter-ink'
+            );
+
+            registry.delete(div);
         },
+
+        _clickListener: function(event) {
+            var span = event.target.closest('span.placeholder');
+            if (!span || !this.div.contains(span)) {
+                return;
+            }
+
+            if (this.mode === 'protect') {
+                if (span.classList.contains('protected')) {
+                    this._clearUserSelection();
+                    this._unprotectSpan(span);
+                    this.update();
+                }
+                else if (span.classList.contains('suggested')) {
+                    this._clearUserSelection();
+                    this._takeSuggestion(span);
+                    this.update();
+                }
+            }
+            else if (
+                (this.mode === 'show' || this.mode === 'reveal')
+                && span.classList.contains('verified')
+            ) {
+                event.preventDefault();
+                this._toggleMask(span);
+            }
+        },
+
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1008,14 +1061,10 @@
             // on whether the match was at the first position.
 
             function pushSuggestSpan(str) {
-                var $span = $('<span class="placeholder suggested"></span>');
-                $span.append($(document.createTextNode(str)));
-                $(node).before($span);
-
-                // Event delegation would be nice, but poor compositionality
-                // https://github.com/hostilefork/blackhighlighter/issues/59
-
-                $span.on('click', $.proxy(this._takeSuggestionListener, this));
+                var span = document.createElement('span');
+                span.className = 'placeholder suggested';
+                span.textContent = str;
+                node.before(span);
 
                 lastPushWasText = false;
             }
@@ -1025,19 +1074,15 @@
                     throw Error("Pushed two text nodes in a row, need normalization for that.");
                 }
                 if (str !== '') {
-                    $(node).before(document.createTextNode(str));
+                    node.before(document.createTextNode(str));
                     lastPushWasText = true;
                 }
             }
 
-            var nodeType = $.type(node.nodeType) === undefined
-                ? Node.ATTRIBUTE_NODE
-                : node.nodeType;
-
             // search all textnodes that aren't under protected spans
 
-            switch (nodeType) {
-                case Node.TEXT_NODE:
+            switch (node.nodeType) {
+                case TEXT_NODE:
                     var strData = node.data;
 
                     var regexEmail = /[0-9a-zA-Z]+@[0-9a-zA-Z]+[\.][0-9a-zA-Z]+[\.]?[0-9a-zA-Z]+/g;
@@ -1060,9 +1105,8 @@
                     var matchIndex = 0;
                     var splitIndex = 0;
 
-                    // internet explorer does not return empty spans at start
-                    // and end of match array, so we can prune them off for
-                    // firefox...
+                    // the split array has an empty string at the start if
+                    // the text begins with a match; prune it off.
 
                     if (splitArray[0] === '') {
                         splitIndex++;
@@ -1073,12 +1117,12 @@
                         && (splitIndex < splitArray.length)
                     ) {
                         if (firstMatchPos == 0) {
-                            pushSuggestSpan.call(this, matchArray[matchIndex++]);
-                            pushTextNode.call(this, splitArray[splitIndex++]);
+                            pushSuggestSpan(matchArray[matchIndex++]);
+                            pushTextNode(splitArray[splitIndex++]);
                         }
                         else {
-                            pushTextNode.call(this, splitArray[splitIndex++]);
-                            pushSuggestSpan.call(this, matchArray[matchIndex++]);
+                            pushTextNode(splitArray[splitIndex++]);
+                            pushSuggestSpan(matchArray[matchIndex++]);
                         }
                     }
 
@@ -1100,14 +1144,11 @@
                         throw Error("Unreachable condition in regular expression matcher for addProtectSuggestions.");
                     }
 
-                    $(node).remove();
+                    node.remove();
                     break;
 
-                case Node.ELEMENT_NODE:
-                    if (
-                        (node.tagName.toLowerCase() != 'span')
-                        || (!$(node).hasClass('protected'))
-                    ) {
+                case ELEMENT_NODE:
+                    if (!isTag(node, 'span') || !hasClass(node, 'protected')) {
                         var child = node.firstChild;
                         while (child) {
                             var next = child.nextSibling;
@@ -1122,7 +1163,7 @@
             }
         },
 
-        // IE does strange behaviors for the DOM element's normalize() function
+        // IE did strange behaviors for the DOM element's normalize() function
         // such as wrapping text nodes in divs sometimes (?)  This
         // re-implementation is more explicit and avoids bugs with that.
         //
@@ -1155,10 +1196,10 @@
             // collectTextNodes for text nodes
 
             while (node && node.nextSibling) {
-                if (node.nodeType == 1) {
+                if (node.nodeType == ELEMENT_NODE) {
                     this._safeNormalize(node);
                 }
-                else if (node.nodeType == 3) {
+                else if (node.nodeType == TEXT_NODE) {
                     collectTextNodes(node);
                 }
                 node = node.nextSibling;
@@ -1167,16 +1208,16 @@
 
         _removeSuggestions: function() {
             var instance = this;
-            this.$div.find('span.suggested').each(function(idx, span) {
-                var $span = $(span);
-                var $parent = $span.parent();
-                $span.replaceWith($span.contents().remove());
-                instance._safeNormalize.call(instance, $parent.get(0));
+            this.div.querySelectorAll('span.suggested').forEach(function (span) {
+                var parent = span.parentNode;
+                unwrap(span);
+                instance._safeNormalize(parent);
             });
         },
 
         _canonizeContent: function() {
             var instance = this;
+            var div = this.div;
 
             // First canonize all the <p> tags for browsers that make them into
             // <div> instead. As you might expect, an easy thing to change is
@@ -1188,22 +1229,17 @@
             //
             // http://stackoverflow.com/a/1695200/211160
 
-            this.$div.find("p").each(function(idx, el) {
-                var oldP = $(el);
-                var newDiv = $('<div></div>');
-                oldP.before(newDiv);
-                newDiv.append(oldP.contents());
-                oldP.remove();
+            div.querySelectorAll('p').forEach(function (oldP) {
+                var newDiv = document.createElement('div');
+                newDiv.append.apply(newDiv, Array.from(oldP.childNodes));
+                oldP.replaceWith(newDiv);
             });
 
             // If there are no divs or br at all, then wrap the whole thing up
             // into one single div.
 
-            if (!this.$div.find("div, br").length) {
-                var $newDiv = $("<div></div>").append(
-                    this.$div.contents().remove()
-                );
-                this.$div.append($newDiv);
+            if (!div.querySelector('div, br')) {
+                wrapAllInDiv(Array.from(div.childNodes));
             }
 
             // Due to wacky behavior of the ::selection pseudoclass, a custom
@@ -1221,97 +1257,79 @@
             // divs...which causes a break similar to as if it was in a div.
             // So account for that one, at least.
 
+            var contents = div.childNodes;
             if (
-                (this.$div.contents().length >= 2)
-                && (!this.$div.contents().eq(0).is("div"))
-                && (this.$div.contents().eq(1).is("div"))
+                (contents.length >= 2)
+                && !isTag(contents[0], 'div')
+                && isTag(contents[1], 'div')
             ) {
-                this.$div.contents().eq(0).wrapAll("<div></div>");
+                wrapAllInDiv([contents[0]]);
             }
 
-            // After that let's flatten, and hope for the best.
+            // After that let's flatten, and hope for the best.  Flatten by
+            // putting content before, break after, and remove.
 
-            this.$div.find("div").each(function(idx, el) {
-                var $el = $(el);
-
-                // Flatten by putting content before, break after, and remove
-
-                if (
-                    ($el.contents().length == 1)
-                    && ($el.contents().first().is("br"))
-                ) {
-                    $el.after($('<br>'));
-                    $el.remove();
+            div.querySelectorAll('div').forEach(function (el) {
+                el.after(document.createElement('br'));
+                if (!(el.childNodes.length == 1 && isTag(el.firstChild, 'br'))) {
+                    el.before.apply(el, Array.from(el.childNodes));
                 }
-                else {
-                    $el.after($('<br>'));
-                    $el.before($el.contents());
-                    $el.remove();
-                }
+                el.remove();
             });
 
             // Now we recover the structure adapting code from StackOverflow
             //
             // http://stackoverflow.com/q/18494385/211160
 
-            var $contents = this.$div.contents();
-            var $cur, $set, i;
-            $set = $();
-            for (i = 0; i < $contents.length; i++) {
-                $cur = $contents.eq(i);
-
-                if ($cur.is("br")) {
-                    if ($set.length > 0) {
-                        $set.wrapAll("<div></div>");
-                        $cur.remove();
+            var set = [];
+            Array.from(div.childNodes).forEach(function (cur) {
+                if (isTag(cur, 'br')) {
+                    if (set.length > 0) {
+                        wrapAllInDiv(set);
+                        cur.remove();
                     }
                     else {
-                        // An actual line break.  Wrap in a span so that we
+                        // An actual line break.  Wrap in a div so that we
                         // don't have content as a direct child of the
                         // contenteditble (causes ugly selection UI)
 
-                        $cur.replaceWith(
-                            $('<div class="nbsp-spacing-hack">&nbsp;</div>')
-                        );
+                        var hack = document.createElement('div');
+                        hack.className = 'nbsp-spacing-hack';
+                        hack.textContent = ' ';
+                        cur.replaceWith(hack);
                     }
-                    $set = $();
+                    set = [];
                 }
                 else {
-                    $set = $set.add($cur);
+                    set.push(cur);
                 }
-            }
-            $set.wrapAll("<div></div>");
+            });
+            wrapAllInDiv(set);
 
             // We want only text nodes or to preserve any protection spans.
             // There may be things other than these that made it into
             // the contenteditable, even with our pasting filter.  Example:
             // IE has a "feature" where it will always turn things that
-            // look like hyperlinks or email addresses into anchors.  Seems
-            // you can't turn it off.
+            // look like hyperlinks or email addresses into anchors.
             //
             //   http://drupal.org/node/191644
 
-            this.$div.contents().each(function () {
-                var $subDiv = $(this);
-                if (!$subDiv.is('div')) {
+            Array.from(div.childNodes).forEach(function (subDiv) {
+                if (!isTag(subDiv, 'div')) {
                     throw Error("Canonization produced non-div toplevel elem");
                 }
 
                 // Only look at the non-text nodes...
 
-                $subDiv.children().each(function () {
-                    var $child = $(this);
-                    if (
-                        !$child.is('span')
-                        && !$child.hasClass('placeholder')
-                    ) {
-                        $child.replaceWith(
-                            $(document.createTextNode($child.text()))
+                Array.from(subDiv.children).forEach(function (child) {
+                    if (!isTag(child, 'span') && !hasClass(child, 'placeholder')) {
+                        child.replaceWith(
+                            document.createTextNode(child.textContent)
                         );
                     }
                 });
 
-                instance._safeNormalize.call(instance, $subDiv.get(0));
+                instance._safeNormalize(subDiv);
             });
 
             // Do text nodes need any processing in the canonization?
@@ -1329,23 +1347,23 @@
             //
             // If only custom selection color wasn't so fickle :-/
 
-            this.$div.children().each(function(idx, el) {
-                var $el = $(el);
-                if ($el.is("div") && $el.hasClass("nbsp-spacing-hack")) {
-                    $el.html($('<br>'));
-                    $el.removeClass("nbsp-spacing-hack");
+            Array.from(this.div.children).forEach(function (el, idx) {
+                if (isTag(el, 'div') && hasClass(el, 'nbsp-spacing-hack')) {
+                    el.replaceChildren(document.createElement('br'));
+                    el.classList.remove('nbsp-spacing-hack');
                 }
-                if ($el.is("div") && (idx == 0)) {
-                    $el.before($el.contents());
-                    $el.remove();
+                if (isTag(el, 'div') && (idx == 0)) {
+                    el.before.apply(el, Array.from(el.childNodes));
+                    el.remove();
                 }
-                instance._safeNormalize.call(instance, $el.get(0));
+                instance._safeNormalize(el);
 
                 // Just leave it otherwise.
             });
         },
 
         setMode: function(newMode, initializing) {
+            var div = this.div;
             var oldMode = undefined;
 
             if (!initializing) {
@@ -1356,30 +1374,20 @@
 
                 switch (oldMode) {
                     case 'compose': {
-                        this.$div
-                            .attr("contenteditable", false)
-                            .removeClass("blackhighlighter-compose");
+                        div.setAttribute('contenteditable', 'false');
+                        div.classList.remove('blackhighlighter-compose');
                         break;
                     }
 
                     case 'protect': {
-                        this.$div
-                            .removeClass("blackhighlighter-protect")
-                            .off("mousedown", this._inkOnListener, this)
-                            .off("mouseup mouseleave",
-                                this._inkOffListener, this
-                            );
+                        div.classList.remove('blackhighlighter-protect');
+                        div.removeEventListener('mousedown', this._listeners.inkOn);
+                        div.removeEventListener('mouseup', this._listeners.inkOff);
+                        div.removeEventListener('mouseleave', this._listeners.inkOff);
 
                         // Just in case it got stuck somehow :-/
 
-                        this.$div.removeClass("blackhighlighter-ink");
-
-                        // Event delegation would be nice, bad compositionality
-                        // https://github.com/hostilefork/blackhighlighter/issues/59
-
-                        this.$div.find("span.protected").off(
-                            'click', this._unprotectSpanListener
-                        );
+                        div.classList.remove('blackhighlighter-ink');
 
                         this._removeSuggestions();
                         this._decanonizeContent();
@@ -1387,19 +1395,19 @@
                     }
 
                     case 'show': {
-                        this.$div
-                            .removeClass("blackhighlighter-show");
+                        div.classList.remove('blackhighlighter-show');
                         break;
                     }
 
                     case 'reveal': {
-                        this.$div
-                            .removeClass("blackhighlighter-reveal");
+                        div.classList.remove('blackhighlighter-reveal');
 
                         clearInterval(this.blinkTimer);
 
-                        this.$div.find('.placeholder.verified.unmasked')
-                            .css('background-color', '');
+                        div.querySelectorAll('.placeholder.verified.unmasked')
+                            .forEach(function (span) {
+                                span.style.backgroundColor = '';
+                            });
                         break;
                     }
 
@@ -1414,23 +1422,14 @@
             // decanonized from our internal form to whatever the browser
             // likes best for non-blackhighlighter divs.
 
-            function blinker() {
-                this.$div.find('.placeholder.verified.unmasked')
-                    .css('background-color',
-                        blinker.isRed ? '' : 'transparent');
-                blinker.isRed = !blinker.isRed;
-            }
-            blinker.isRed = false;
-
             switch (newMode) {
                 case 'compose': {
                     if (!initializing && (oldMode !== 'protect')) {
                         throw ClientError("Can only go from protect to compose.");
                     }
 
-                    this.$div
-                        .attr("contenteditable", true)
-                        .addClass("blackhighlighter-compose");
+                    div.setAttribute('contenteditable', 'true');
+                    div.classList.add('blackhighlighter-compose');
                     break;
                 }
 
@@ -1439,73 +1438,70 @@
                         throw ClientError("Can only go from compose to protect.");
                     }
 
-                    this.$div.addClass("blackhighlighter-protect");
+                    div.classList.add('blackhighlighter-protect');
                     this._canonizeContent();
-
-                    // Event delegation would be nice, bad compositionality
-                    // https://github.com/hostilefork/blackhighlighter/issues/59
-
-                    this.$div.find("span.protected").on('click',
-                        $.proxy(this._unprotectSpanListener, this)
-                    );
 
                     // Selection changes are finalized by selected, or mouseup?
                     // What do we really want to capture here?
 
-                    this.$div.on("mousedown",
-                        $.proxy(this._inkOnListener, this)
-                    );
+                    div.addEventListener('mousedown', this._listeners.inkOn);
 
                     // We have to track leaves, because mouseups get lost if
                     // you leave the area, even briefly.  Better solution?
                     //
                     // http://stackoverflow.com/a/12348816/211160
 
-                    this.$div.on("mouseup mouseleave",
-                        $.proxy(this._inkOffListener, this));
+                    div.addEventListener('mouseup', this._listeners.inkOff);
+                    div.addEventListener('mouseleave', this._listeners.inkOff);
 
-                    this._addSuggestionsRecursive(this.$div.get(0));
+                    this._addSuggestionsRecursive(div);
                     break;
                 }
 
                 case 'show':
                     // If we came from the old mode that was either a "compose"
-                    // or a "protect", then we're doing this in an "Ajax" way
-                    // vs. the "Noscript compatible search-engine-friendly"
-                    // way, and have to generate the HTML client side.
-
-                    // REVIEW: Should we be alerting if this.protections is not
-                    // empty right after a commit?
+                    // or a "protect", then we've just committed, and have to
+                    // generate the HTML for the commit.  (When starting in
+                    // show mode, the constructor draws it.)
 
                     if ((oldMode == 'compose') || (oldMode == 'protect')) {
-                        this.$div.html(
-                            exports.generateHtmlFromCommitAndReveals(
-                                this.commit, []
-                            )
+                        div.innerHTML = exports.generateHtmlFromCommitAndReveals(
+                            this.commit, []
                         );
                     }
 
-                    this.$div.addClass("blackhighlighter-show");
+                    div.classList.add('blackhighlighter-show');
                     break;
 
                 case 'reveal':
                     if (oldMode !== 'show') {
                         throw ClientError("Can only go from show to reveal.");
                     }
-                    this.$div.addClass("blackhighlighter-reveal");
-                    this.blinkTimer = setInterval($.proxy(blinker, this), 800);
+                    div.classList.add('blackhighlighter-reveal');
+
+                    // Blink the verified (and unmasked) protections red, as
+                    // those are what will be revealed
+
+                    var isRed = false;
+                    this.blinkTimer = setInterval(function () {
+                        div.querySelectorAll('.placeholder.verified.unmasked')
+                            .forEach(function (span) {
+                                span.style.backgroundColor =
+                                    isRed ? '' : 'transparent';
+                            });
+                        isRed = !isRed;
+                    }, 800);
                     break;
 
                 default:
                     throw ClientError(
-                        "Invalid mode passed to setBlackhighlighterMode: "
-                        + newMode
+                        "Invalid mode passed to setMode: " + newMode
                     );
             }
 
             this.mode = newMode;
 
-            this._updateSpanTitles(this.$div.find('span').filter('.placeholder'));
+            this._updateSpanTitles(placeholderSpans(div));
         },
 
 
@@ -1517,29 +1513,21 @@
         //
 
         // We seem to get empty text nodes for some reason, at least in Firefox
-        // Jquery is not good at dealing with text nodes so best to use DOM
-        // to kill them
         //
         // REVIEW: Why are these showing up?  Is it this?
         //
         // http://markmail.org/message/uuoieaafwn6h6gxz
         // http://reference.sitepoint.com/javascript/Node/normalize
 
-        _killEmptyTextNodesRecursivePreorder: function($node) {
+        _killEmptyTextNodesRecursivePreorder: function(node) {
             var instance = this;
 
-            // http://www.jslab.dk/articles/non.recursive.preorder.traversal.part2
-
-            if (
-                ($node.get(0).nodeType == Node.TEXT_NODE)
-                && !$node.text()
-            ) {
-                $node.remove();
+            if (node.nodeType == TEXT_NODE && !node.data) {
+                node.remove();
             }
             else {
-                $.each($node.contents(), function(idx, child) {
-                    var $child = $(child);
-                    instance._killEmptyTextNodesRecursivePreorder($child);
+                Array.from(node.childNodes).forEach(function (child) {
+                    instance._killEmptyTextNodesRecursivePreorder(child);
                 });
             }
         },
@@ -1551,170 +1539,117 @@
             // other are unified into a single protected span
 
             var deleteSpans = [];
-            $(elm).find('span').filter('.protected').each(function(i) {
-                // REVIEW: short circuit if this is in deleteSpans?
-
-                var current = this.nextSibling;
-                while (
-                    (current !== null)
-                    && (current.nodeType == Node.ELEMENT_NODE)
-                    && (current.tagName.toLowerCase() == 'span')
-                    && $(current).hasClass('protected')
-                ) {
-                    $(current).contents().remove().appendTo(this);
-                    instance._safeNormalize.call(instance, this);
+            elm.querySelectorAll('span.protected').forEach(function (span) {
+                var current = span.nextSibling;
+                while (isTag(current, 'span') && hasClass(current, 'protected')) {
+                    span.append.apply(span, Array.from(current.childNodes));
+                    instance._safeNormalize(span);
                     deleteSpans.push(current);
                     current = current.nextSibling;
                 }
             });
-            $.each(deleteSpans, function(idx, span) {
-                $(span).remove();
+            deleteSpans.forEach(function (span) {
+                span.remove();
             });
         },
 
-        _unprotectSpan: function($span) {
+        _unprotectSpan: function(span) {
             if (this.mode !== 'protect') {
                 throw Error("Can't unprotect span outside of protect mode");
             }
-            if (!$span.hasClass('protected')) {
+            if (!hasClass(span, 'protected')) {
                 throw Error("trying to unprotect a non-protected span");
             }
 
-            var $parent = $span.parent();
-            $span.replaceWith($span.contents().remove());
-
-            // We shouldn't need to remove the event handler, it will GC
-
-            /* $span.off('click', this._unprotectSpan); */
+            var parent = span.parentNode;
+            unwrap(span);
 
             // Merge all text nodes under the parent
 
-            this._safeNormalize.call(this, $parent.get(0));
-            this._killEmptyTextNodesRecursivePreorder($parent);
+            this._safeNormalize(parent);
+            this._killEmptyTextNodesRecursivePreorder(parent);
         },
 
         _clearUserSelection: function() {
-            // http://www.webmasterworld.com/javascript/3074874.htm
-
-            if (window.getSelection) {
-                window.getSelection().removeAllRanges();
-            }
-            else if (document.selection) {
-                document.selection.empty();
-            }
+            window.getSelection().removeAllRanges();
         },
 
-        _unprotectSpanListener: function(event) {
-            // http://www.quirksmode.org/js/events_properties.html
-
-            var $target = $(event.target);
-            this._clearUserSelection();
-            this._unprotectSpan($target);
-            this.update();
-            return true;
-        },
-
-        _takeSuggestionNoNormalize: function($span) {
+        _takeSuggestionNoNormalize: function(span) {
             // We do this during an enumeration, and normalizing would
             // disrupt the enumeration.
 
             if (this.mode !== 'protect') {
                 throw Error("Can't take protect suggestion outside of protect mode");
             }
-            if (!$span.hasClass('suggested')) {
+            if (!hasClass(span, 'suggested')) {
                 throw Error("trying to take non-suggested span");
             }
 
-            // Event delegation would be nice, bad compositionality
-            // https://github.com/hostilefork/blackhighlighter/issues/59
+            span.classList.remove('suggested');
+            span.classList.add('protected');
 
-            $span.removeClass("placeholder suggested");
-            $span.off('click', $.proxy(this._takeSuggestionListener, this));
-
-            $span.addClass("placeholder protected");
-            $span.on('click', $.proxy(this._unprotectSpanListener, this));
-
-            this._updateSpanTitles($span);
+            this._updateSpanTitles([span]);
         },
 
-        _takeSuggestion: function($span) {
-            var $parent = $span.parent();
-            this._takeSuggestionNoNormalize($span);
-            this._normalizeProtectionsInSubtree($parent);
-        },
-
-        _takeSuggestionListener: function(event) {
-            // http://www.quirksmode.org/js/events_properties.html
-
-            var $target = $(event.target);
-            this._clearUserSelection();
-            this._takeSuggestion($target);
-            this.update();
-            return true;
+        _takeSuggestion: function(span) {
+            var parent = span.parentNode;
+            this._takeSuggestionNoNormalize(span);
+            this._normalizeProtectionsInSubtree(parent);
         },
 
         _makeProtectedSpan: function(str) {
             if (!str) {
                 throw Error("Empty string passed to _makeProtectedSpan");
             }
-            var $span = $('<span class="placeholder protected"></span>');
-            $span.append($(document.createTextNode(str)));
-            if (this.mode === 'protect') {
-                $span.on('click', $.proxy(this._unprotectSpanListener, this));
-            }
-            this._updateSpanTitles($span);
-            return $span;
+            var span = document.createElement('span');
+            span.className = 'placeholder protected';
+            span.textContent = str;
+            this._updateSpanTitles([span]);
+            return span;
         },
 
         _inkOnListener: function(event) {
-            var instance = this;
-            this.$div.addClass("blackhighlighter-ink");
-            return true;
+            this.div.classList.add('blackhighlighter-ink');
         },
 
         _protectRangeIfApplicable: function(range) {
             var instance = this;
 
-            var $startContainer = $(range.startContainer);
-            var $endContainer = $(range.endContainer)
+            var startContainer = range.startContainer;
+            var endContainer = range.endContainer;
 
-            // Do inclusive test; if the common ancestor of the selection is
-            // not fully inside the blackhighlighter div, then some amount
-            // of the selection is outside.  A decision needs to be made
-            // about how to handle this, currently ignore.  See:
+            // If the common ancestor of the selection is not inside the
+            // blackhighlighter div, then some amount of the selection is
+            // outside.  A decision needs to be made about how to handle this,
+            // currently ignore.  See:
             //
             // https://github.com/hostilefork/blackhighlighter/issues/30
 
-            if ($.contains(this.$div, $(range.commonAncestorContainer))) {
+            if (!this.div.contains(range.commonAncestorContainer)) {
                 return false;
             }
 
-            // Note: Though it may seem that you'd always be selecting
-            // the text node in the span instead of the span itself, the
-            // IE range shim sometimes treats a span with a text node in it
-            // as the container, for no good reason.  We adjust that to
-            // use the contents and hope for the best.
+            // Though it may seem that you'd always be selecting the text node
+            // in the span instead of the span itself, a selection can have
+            // the span as the container.  Use the contents and hope for the
+            // best.
 
-            if ($startContainer.is('span')) {
-                $startContainer = $startContainer.contents();
-
-                if ($startContainer.length != 1) {
+            if (isTag(startContainer, 'span')) {
+                if (startContainer.childNodes.length != 1) {
                     throw Error("Unexpected span length in selection.");
                 }
-
-                if ($startContainer.get(0).nodeType !== Node.TEXT_NODE) {
+                startContainer = startContainer.firstChild;
+                if (startContainer.nodeType !== TEXT_NODE) {
                     throw Error("Unexpected span contents in selection.");
                 }
             }
 
-            if ($endContainer.is('span')) {
-                $endContainer = $endContainer.contents();
-
-                if ($endContainer.length != 1) {
+            if (isTag(endContainer, 'span')) {
+                if (endContainer.childNodes.length != 1) {
                     throw Error("Unexpected span length in selection.");
                 }
-
-                if ($endContainer.get(0).nodeType !== Node.TEXT_NODE) {
+                endContainer = endContainer.firstChild;
+                if (endContainer.nodeType !== TEXT_NODE) {
                     throw Error("Unexpected span contents in selection.");
                 }
             }
@@ -1736,39 +1671,35 @@
             // make the selection... so if it's valid, we should accept it
             // even if it's not clear how the UI could have gotten that way.
 
-            var $startDiv = $startContainer;
-            var $endDiv = $endContainer;
-
-            if ($startDiv.get(0).nodeType === Node.TEXT_NODE) {
-                $startDiv = $startDiv.parent();
-                if ($startDiv.is('span')) {
-                    $startDiv = $startDiv.parent();
+            function containingDiv(node) {
+                if (node.nodeType === TEXT_NODE) {
+                    node = node.parentNode;
+                    if (isTag(node, 'span')) {
+                        node = node.parentNode;
+                    }
                 }
+                return node;
             }
 
-            if ($endDiv.get(0).nodeType === Node.TEXT_NODE) {
-                $endDiv = $endDiv.parent();
-                if ($endDiv.is('span')) {
-                    $endDiv = $endDiv.parent();
-                }
-            }
+            var startDiv = containingDiv(startContainer);
+            var endDiv = containingDiv(endContainer);
 
             // The normalization structure should mean that all the paragraphs
             // are in divs, and line breaks are done with our special class
 
-            if (!$startDiv.is('div')) {
+            if (!isTag(startDiv, 'div')) {
                 throw Error("Blackhiglighter sel doesn't start in a div");
             }
 
-            if (!$endDiv.is('div')) {
+            if (!isTag(endDiv, 'div')) {
                 throw Error("Blackhiglighter sel doesn't end in a div");
             }
 
-            if (!$startDiv.parent().is($endDiv.parent())) {
+            if (startDiv.parentNode !== endDiv.parentNode) {
                 throw Error("Blackhighlighter start/end different parents");
             }
 
-            if (!$startDiv.parent().is(this.$div)) {
+            if (startDiv.parentNode !== this.div) {
                 throw Error("Selection isn't normalized inside container");
             }
 
@@ -1777,43 +1708,27 @@
             // hit the ending div (inclusive, as start may equal end)
 
             var foundEnd = false;
-
-            $startDiv.nextAll().add($startDiv).each(function (idx, el) {
-                var $el = $(el)
-                if ($el.is($endDiv)) {
+            for (var el = startDiv; el; el = el.nextElementSibling) {
+                if (el === endDiv) {
                     foundEnd = true;
-                    return false; // break the loop
+                    break;
                 }
-            });
+            }
 
             if (!foundEnd) {
                 throw Error("Illegal enumeration in blackhighlighter area.");
             }
 
-            // DOM TextNodes really are second-class citizens in jQuery
-            // http://stackoverflow.com/questions/16452127/
-
-            function indexIncludingTextNodes($node) {
-                var node = $node.get(0);
-                var n = 0;
-                while (node = node.previousSibling) {
-                    n++;
+            function redactFn (el) {
+                if (el.nodeType === TEXT_NODE) {
+                    el.replaceWith(instance._makeProtectedSpan(el.nodeValue));
                 }
-                return n;
-            }
-
-            function redactFn (idx, el) {
-                var $el = $(el);
-
-                if (el.nodeType === Node.TEXT_NODE) {
-                    $el.replaceWith(instance._makeProtectedSpan(el.nodeValue));
-                }
-                else if ($el.is('span')) {
-                    if ($el.hasClass('protected')) {
+                else if (isTag(el, 'span')) {
+                    if (hasClass(el, 'protected')) {
                         // nothing
                     }
-                    else if ($el.hasClass('suggested')) {
-                        instance._takeSuggestionNoNormalize($el);
+                    else if (hasClass(el, 'suggested')) {
+                        instance._takeSuggestionNoNormalize(el);
                     }
                 }
                 else {
@@ -1843,30 +1758,36 @@
             // for UI reasons it might be considered to help unredact
             // groups.  But for now just shift the start/end to skip them.
 
-            if ($startContainer.parent().hasClass("nbsp-spacing-hack")) {
-                $startContainer = $startContainer.parent();
+            if (hasClass(startContainer.parentNode, 'nbsp-spacing-hack')) {
+                startContainer = startContainer.parentNode;
             }
 
-            while ($startContainer.hasClass("nbsp-spacing-hack")) {
-                if ($startContainer.is($endContainer)) {
+            while (hasClass(startContainer, 'nbsp-spacing-hack')) {
+                if (startContainer === endContainer) {
                     return false;
                 }
-                $startContainer = $startContainer.next();
+                startContainer = startContainer.nextElementSibling;
                 startOffset = 0;
+                if (!startContainer) {
+                    return false;
+                }
             }
 
-            if ($endContainer.parent().hasClass("nbsp-spacing-hack")) {
-                $endContainer = $endContainer.parent();
+            if (hasClass(endContainer.parentNode, 'nbsp-spacing-hack')) {
+                endContainer = endContainer.parentNode;
             }
 
-            while ($endContainer.hasClass("nbsp-spacing-hack")) {
-                if ($endContainer.is($startContainer)) {
+            while (hasClass(endContainer, 'nbsp-spacing-hack')) {
+                if (endContainer === startContainer) {
                     // Shouldn't happen, or we'd have hit it above!
 
                     throw Error("Internal error in nbsp-spacing-hack enumeration");
                 }
-                $endContainer = $endContainer.prev();
-                endOffset = $endContainer.contents().length;
+                endContainer = endContainer.previousElementSibling;
+                if (!endContainer) {
+                    return false;
+                }
+                endOffset = endContainer.childNodes.length;
             }
 
             // Start with taking care of the case where the start and end are
@@ -1874,159 +1795,142 @@
             // protection spans.  We need to handle this specially because
             // if we try to handle the edges on their own we might disrupt
             // the start or end without recognizing them as being the same.
-            //
-            // http://www.bennadel.com/blog/2159-Using-Slice-Substring-And-Substr-In-Javascript.htm
 
-            var $startParent = $startContainer.parent();
-            var $endParent = $endContainer.parent();
+            var startParent = startContainer.parentNode;
+            var endParent = endContainer.parentNode;
 
             if (
-                $startContainer.is($endContainer)
-                && ($startContainer.get(0).nodeType === Node.TEXT_NODE)
+                startContainer === endContainer
+                && startContainer.nodeType === TEXT_NODE
             ) {
                 // Start and end in same text node; needs particular handling
 
-                if ($startParent.is("span")) {
-                    if ($startParent.hasClass("protected")) {
+                if (isTag(startParent, 'span')) {
+                    if (hasClass(startParent, 'protected')) {
                         console.error("Note: redacting inside redaction");
                         return false;
                     }
-                    else if ($startParent.hasClass("suggested")) {
+                    else if (hasClass(startParent, 'suggested')) {
                         console.error("Note: redacting inside suggestion");
-                        $startParent.replaceWith(
-                            $startParent.contents().remove()
-                        );
+                        unwrap(startParent);
                     }
                     else {
                         throw Error("Unknown span selection in blackhighlighter");
                     }
                 }
 
-                var str = $startContainer.get(0).nodeValue;
-                var $span = this._makeProtectedSpan(
+                var str = startContainer.nodeValue;
+                var span = this._makeProtectedSpan(
                     str.substring(startOffset, endOffset)
                 );
 
                 var rest = document.createTextNode(str.substr(endOffset));
-                $startContainer.get(0).nodeValue = str.slice(0, startOffset);
+                startContainer.nodeValue = str.slice(0, startOffset);
 
-                $startContainer.after($span);
-                $span.after(rest);
+                startContainer.after(span);
+                span.after(rest);
             }
             else {
 
                 // If start or end are in a text node otherwise, we handle them
 
-                if ($startContainer.get(0).nodeType === Node.TEXT_NODE) {
+                if (startContainer.nodeType === TEXT_NODE) {
                     if (
-                        $startParent.is("span")
-                        && $startParent.hasClass("protected")
+                        isTag(startParent, 'span')
+                        && hasClass(startParent, 'protected')
                     ) {
                         // ignore it (you can't redact it more) but climb a
-                        // level startOffset is always 0 here, because spans
-                        // contain only one text node; hardcode it?
+                        // level, to the protected span
 
-                        startOffset = indexIncludingTextNodes($startContainer);
-                        $startContainer = $startContainer.parent();
+                        startContainer = startParent;
                     }
                     else {
-                        if ($startParent.is("span")) {
-                            if ($startParent.hasClass("suggested")) {
-                                $startParent.replaceWith(
-                                    $startParent.contents().remove()
-                                );
+                        if (isTag(startParent, 'span')) {
+                            if (hasClass(startParent, 'suggested')) {
+                                unwrap(startParent);
                             }
                             else {
                                 throw Error("Unknown span selection in blackhighlighter");
                             }
                         }
 
-                        var startStr = $startContainer.get(0).nodeValue;
-                        var $startSpan = this._makeProtectedSpan(
+                        var startStr = startContainer.nodeValue;
+                        var startSpan = this._makeProtectedSpan(
                             startStr.substr(startOffset)
                         );
 
-                        $startContainer.get(0).nodeValue
-                            = startStr.slice(0, startOffset);
+                        startContainer.nodeValue = startStr.slice(0, startOffset);
 
-                        $startContainer.after($startSpan);
+                        startContainer.after(startSpan);
 
                         // As what's left of start container is now a text node
                         // we *don't* want to redact, use protected span for
                         // further indication of the start of the redaction
 
-                        $startContainer = $startSpan;
+                        startContainer = startSpan;
 
                         // We added a sibling text node; this may disrupt the
                         // endOffset if it was counting one of those siblings
 
-                        if ($startContainer.parent().is($endContainer)) {
+                        if (startContainer.parentNode === endContainer) {
                             endOffset++;
                         }
                     }
-                    startOffset = indexIncludingTextNodes($startContainer);
-                    $startContainer = $startContainer.parent();
+                    startOffset = indexIncludingTextNodes(startContainer);
+                    startContainer = startContainer.parentNode;
                 }
 
-                if ($endContainer.get(0).nodeType === Node.TEXT_NODE) {
+                if (endContainer.nodeType === TEXT_NODE) {
                     if (
-                        $endParent.is("span")
-                        && $endParent.hasClass("protected")
+                        isTag(endParent, 'span')
+                        && hasClass(endParent, 'protected')
                     ) {
-                        // ignore it (you can't redact it more)
+                        // ignore it (you can't redact it more) but climb a
+                        // level, to the protected span
 
-                        // endOffset is always 0 here, because spans contain
-                        // only one text node; hardcode it?
-
-                        endOffset = indexIncludingTextNodes($endContainer);
-                        $endContainer = $endContainer.parent();
+                        endContainer = endParent;
                     }
                     else {
-                        if ($endParent.is("span")) {
-                            if ($endParent.hasClass("suggested")) {
-                                $endParent.replaceWith(
-                                    $endParent.contents().remove()
-                                );
+                        if (isTag(endParent, 'span')) {
+                            if (hasClass(endParent, 'suggested')) {
+                                unwrap(endParent);
                             }
                             else {
                                 throw Error("Unknown span selection in blackhighlighter");
                             }
                         }
 
-                        var endStr = $endContainer.get(0).nodeValue;
-                        var $endSpan = this._makeProtectedSpan(
+                        var endStr = endContainer.nodeValue;
+                        var endSpan = this._makeProtectedSpan(
                             endStr.slice(0, endOffset)
                         );
-                        $endContainer.get(0).nodeValue = endStr.substr(endOffset);
-                        $endContainer.before($endSpan);
+                        endContainer.nodeValue = endStr.substr(endOffset);
+                        endContainer.before(endSpan);
 
                         // As what's left of end container is now a text node
                         // we *don't* want to redact, use protected span for
                         // further indication of the end of the redaction
 
-                        $endContainer = $endSpan;
+                        endContainer = endSpan;
                     }
 
-                    endOffset = indexIncludingTextNodes($endContainer);
-                    $endContainer = $endContainer.parent();
+                    endOffset = indexIncludingTextNodes(endContainer);
+                    endContainer = endContainer.parentNode;
                 }
 
                 // From this point on, the only text nodes we'll be processing
-                // will be redacted in their entirety.  $startContainer and
-                // $endContainer should be under sibling divs, so let's just
+                // will be redacted in their entirety.  startContainer and
+                // endContainer should be sibling divs, so let's just
                 // check that to be sure.
 
-                if (!$startContainer.parent().is($endContainer.parent())) {
+                if (startContainer.parentNode !== endContainer.parentNode) {
                     throw Error("Assertion failed: startContainer != endContainer");
                 }
 
-                if ($startContainer.is($endContainer)) {
-                    // Slice goes up to but does not include end
-                    // So should this be endOffset + 1 ?
-
-                    $startContainer.contents()
+                if (startContainer === endContainer) {
+                    Array.from(startContainer.childNodes)
                         .slice(startOffset, endOffset)
-                        .each(redactFn);
+                        .forEach(redactFn);
                 }
                 else {
                     // This is a div-spanning operation.  REVIEW: apply the
@@ -2034,22 +1938,23 @@
                     // to help with the unredaction of groups with
                     // continuity?
 
-                    $startContainer.contents()
+                    Array.from(startContainer.childNodes)
                         .slice(startOffset)
-                        .each(redactFn);
+                        .forEach(redactFn);
 
-                    $endContainer.contents()
+                    Array.from(endContainer.childNodes)
                         .slice(0, endOffset)
-                        .each(redactFn);
+                        .forEach(redactFn);
 
-                    $startContainer.nextUntil($endContainer).each(
-                        function (idx, div) {
-                            var $div = $(div);
-                            if (!$div.hasClass("nbsp-spacing-hack")) {
-                                $(div).contents().each(redactFn);
-                            }
+                    for (
+                        var middle = startContainer.nextElementSibling;
+                        middle && middle !== endContainer;
+                        middle = middle.nextElementSibling
+                    ) {
+                        if (!hasClass(middle, 'nbsp-spacing-hack')) {
+                            Array.from(middle.childNodes).forEach(redactFn);
                         }
-                    );
+                    }
                 }
             }
 
@@ -2058,12 +1963,12 @@
             // are adjacent to each other they become one.  (Note: Review the
             // necessity of this given the new implementation technique)
 
-            this.$div.find("div").each(function(idx, el) {
-                instance._safeNormalize.call(instance, el);
+            this.div.querySelectorAll('div').forEach(function (el) {
+                instance._safeNormalize(el);
             });
 
-            this._killEmptyTextNodesRecursivePreorder(this.$div);
-            this._normalizeProtectionsInSubtree(this.$div);
+            this._killEmptyTextNodesRecursivePreorder(this.div);
+            this._normalizeProtectionsInSubtree(this.div);
 
             // we must unselect the selection, or the XORing will make it look
             // bad and not all blacked out
@@ -2076,22 +1981,14 @@
         },
 
         _inkOffListener: function(event) {
-            var $target = event.target;
-
-            this.$div.removeClass("blackhighlighter-ink");
+            this.div.classList.remove('blackhighlighter-ink');
 
             var sel = window.getSelection();
 
-            for(var i = 0; i < sel.rangeCount; i++) {
+            for (var i = 0; i < sel.rangeCount; i++) {
                 var range = sel.getRangeAt(i);
 
-                if (!range) {
-                    // this happens in IE
-                }
-                else if (
-                    (range.startContainer == range.endContainer)
-                    && (range.startOffset == range.endOffset)
-                ) {
+                if (range.collapsed) {
                     // Don't do anything, they're clicking in place,
                     // not selecting a range...the click handler will get it
                 }
@@ -2099,7 +1996,6 @@
                     this._protectRangeIfApplicable(range);
                 }
             }
-            return true;
         },
 
 
@@ -2120,18 +2016,19 @@
                 // disrupts the DOM structure.  We return an answer of no
                 // protections and just the raw text, for now.
 
-                if (!this.$div.text()) {
+                var text = this.div.textContent;
+                if (!text) {
                     return {
                         commit: null,
-                        protectionsByHash: null
+                        protections: null
                     };
                 }
 
-                commit.spans.push(this.$div.text());
+                commit.spans.push(text);
 
                 return {
                     commit: commit,
-                    protectionsByHash: protectionsByHash
+                    protections: protectionsByHash
                 };
             }
 
@@ -2139,13 +2036,8 @@
                 throw Error("generateCommitAndProtections called in bad mode");
             }
 
-            var protectedObjs = undefined;
-
-            var placeholders = [];
-            var redactionOrder = 1;
-
             function pushStringSpan(stringSpan) {
-                if ($.type(stringSpan) !== 'string') {
+                if (typeof stringSpan !== 'string') {
                     throw Error('Pushing non-string as string span');
                 }
                 if (stringSpan.length === 0) {
@@ -2156,7 +2048,7 @@
 
                 if (
                     (numSpans > 0)
-                    && ($.type(commit.spans[numSpans-1]) === 'string')
+                    && (typeof commit.spans[numSpans-1] === 'string')
                 ) {
                     commit.spans[numSpans-1] += stringSpan;
                 }
@@ -2165,51 +2057,39 @@
                 }
             }
 
-            function pushPlaceholderSpan(placeholder) {
-                if ($.type(placeholder.display_length) === undefined) {
-                    throw Error('Invalid placeholder pushed');
-                }
-                commit.spans.push(placeholder);
-            }
-
-            this.$div.contents().each(function(idx, subDiv) {
-                var $subDiv = $(subDiv);
-
-                if (!$subDiv.is('div')) {
+            Array.from(this.div.childNodes).forEach(function (subDiv) {
+                if (!isTag(subDiv, 'div')) {
                     throw Error('Unknown DOM element found in canonized area');
                 }
 
-                if ($subDiv.hasClass("nbsp-spacing-hack")) {
+                if (hasClass(subDiv, 'nbsp-spacing-hack')) {
                     pushStringSpan('\n');
                     return;
                 }
 
-                // contents() includes text nodes, children() does not
-
-                $subDiv.contents().each(function(idx, child) {
-                    var $child = $(child);
-                    if (child.nodeType === Node.TEXT_NODE) {
-                        // REVIEW: JSON.stringify seems not to escape \u00A0.
+                Array.from(subDiv.childNodes).forEach(function (child) {
+                    if (child.nodeType === TEXT_NODE) {
+                        // REVIEW: JSON.stringify seems not to escape  .
                         // This is a problem because it looks just like a space
                         // to the user's clipboard, and so we lose it when the
                         // user copies and pastes.  This will apply to other
                         // invisible unicode characters too... but hopefully
                         // they're taken care of inside JSON.stringify (?)
 
-                        pushStringSpan($child.text());
+                        pushStringSpan(child.data);
                         return;
                     }
 
-                    if (!$child.is('span')) {
+                    if (!isTag(child, 'span')) {
                         throw Error('Non span or textnode in canonized div');
                     }
 
-                    if ($child.hasClass('protected')) {
+                    if (hasClass(child, 'protected')) {
 
                         // Each protected span adds a placeholder to the commit
                         // and a redaction to the reveal certificate
 
-                        var content = $child.text();
+                        var content = child.textContent;
                         if (content.length === 0) {
                             throw Error("Zero length redaction found, illegal");
                         }
@@ -2223,30 +2103,17 @@
                         protection.sha256 = exports.hashOfReveal(protection);
                         protectionsByHash[protection.sha256] = protection;
 
-                        // http://www.javascripter.net/faq/convert3.htm
-                        // we track the order but do not put it into the
-                        // commit or protection as it is implicit
-
-                        var placeholder = {
+                        commit.spans.push({
                             display_length: content.length,
                             sha256: protection.sha256
-                        };
-                        placeholders.push({
-                            obj: placeholder,
-                            protection: protection,
-                            order: redactionOrder
                         });
-
-                        redactionOrder++;
-
-                        pushPlaceholderSpan(placeholder);
                     }
-                    else if ($child.hasClass('suggested')) {
+                    else if (hasClass(child, 'suggested')) {
                         // Treat it identially to a text node.  Used to throw
                         // these out before calling generation, but it should
                         // now be safe to call generation at any time.
 
-                        pushStringSpan($child.text());
+                        pushStringSpan(child.textContent);
                     }
                     else {
                         throw Error("Illegal span in canonized blackhighlighter area");
@@ -2254,6 +2121,7 @@
                 });
 
                 // Put a line break after every div
+
                 pushStringSpan('\n');
             });
 
@@ -2261,8 +2129,8 @@
             // in the commit
 
             var lastWasString = false;
-            $.each(commit.spans, function(idx, spanToCheck) {
-                if ($.type(spanToCheck) === 'string') {
+            commit.spans.forEach(function (spanToCheck) {
+                if (typeof spanToCheck === 'string') {
                     if (lastWasString) {
                         throw Error("Two sequential string spans in commit");
                     }
@@ -2280,7 +2148,7 @@
             }
             else if (commit.spans.length === 1) {
                 if (
-                    ($.type(commit.spans[0]) === 'string')
+                    (typeof commit.spans[0] === 'string')
                     && (exports.trimAllWhitespace(commit.spans[0]) === '')
                 ) {
                     commit = null;
@@ -2290,7 +2158,7 @@
             return {
                 commit: commit,
                 protections: protectionsByHash
-            }
+            };
         },
 
 
@@ -2301,193 +2169,114 @@
         // SHOW MODE
         //
 
-        _toggleMask: function ($span) {
-            if (!$span.is('span') || !$span.hasClass('verified')) {
+        _toggleMask: function (span) {
+            if (!isTag(span, 'span') || !hasClass(span, 'verified')) {
                 throw Error("Bad element received by _toggleMask");
             }
 
-            // We have separate classes because the :not css selector is not
+            // We have separate classes because the :not css selector was not
             // implemented everywhere.
 
-            $span.toggleClass('masked');
-            $span.toggleClass('unmasked');
+            span.classList.toggle('masked');
+            span.classList.toggle('unmasked');
 
-            this._updateSpanTitles($span);
+            this._updateSpanTitles([span]);
             this.update();
         },
 
-        _toggleMaskListener: function(event) {
-            event.preventDefault();
-            this._toggleMask($(event.target));
-            return false;
-        },
-
-        // For the moment, we assume the HTML with the placeholders was
-        // already in the blackhighlighter region in the case of showing
-        // This will need to be revisited.
-
-        _updateSpanTitles: function ($spanArray) {
+        _updateSpanTitles: function (spans) {
             var instance = this;
 
-            if (instance.mode === 'compose') {
-                $spanArray.each(function() {
-                    var $span = $(this);
-                    $span.attr('title', '');
-                });
-                return;
-            }
+            Array.from(spans).forEach(function (span) {
+                var title;
 
-            if (instance.mode === 'protect') {
-                $spanArray.each(function() {
-                    var $span = $(this);
-                    if ($span.hasClass('suggested')) {
-                        $span.attr('title',
-                            'Suggested protection, click to accept'
-                        );
-                    }
-                    else {
-                        $span.attr('title',
-                            'Protected content, click to unprotect'
-                        );
-                    }
-                });
-                return;
-            }
-
-            $spanArray.each(function() {
-                var $span = $(this);
-                var sha256 = $span.find('span.placeholder-sha256').text();
-
-                if ($span.hasClass('revealed')) {
-                    var reveal_date = new Date (
-                        instance.reveals[sha256].reveal_date
+                if (instance.mode === 'compose') {
+                    title = '';
+                }
+                else if (instance.mode === 'protect') {
+                    title = hasClass(span, 'suggested')
+                        ? 'Suggested protection, click to accept'
+                        : 'Protected content, click to unprotect';
+                }
+                else if (hasClass(span, 'revealed')) {
+                    var reveal_date = new Date(
+                        instance.reveals[placeholderHash(span)].reveal_date
                     );
-
-                    $span.attr('title', 'Publicly revealed ' +
-                        reveal_date.toUTCString()
-                    );
+                    title = 'Publicly revealed ' + reveal_date.toUTCString();
+                }
+                else if (hasClass(span, 'verified') && instance.mode !== 'reveal') {
+                    title = hasClass(span, 'masked')
+                        ? 'Verified locally, click to unmask'
+                        : 'Verified locally, click to mask';
                 }
                 else if (
-                    $span.hasClass('verified')
-                    && (instance.mode !== 'reveal')
+                    hasClass(span, 'verified')
+                    && instance.mode === 'reveal'
+                    && hasClass(span, 'unmasked')
                 ) {
-                    if ($span.hasClass('masked')) {
-                        $span.attr('title',
-                            'Verified locally, click to unmask'
-                        );
-                    }
-                    else {
-                        $span.attr('title',
-                            'Verified locally, click to mask'
-                        );
-                    }
-                }
-                else if (
-                    $span.hasClass('verified')
-                    && (instance.mode === 'reveal')
-                    && $span.hasClass('unmasked')
-                ) {
-                    $span.attr('title', 'WARNING: Will be revealed publicly!');
+                    title = 'WARNING: Will be revealed publicly!';
                 }
                 else {
-                    var commit_date = new Date (instance.commit.commit_date);
-
-                    $span.attr('title', 'Redacted by author ' +
-                        commit_date.toUTCString()
-                    );
+                    var commit_date = new Date(instance.commit.commit_date);
+                    title = 'Redacted by author ' + commit_date.toUTCString();
                 }
+
+                span.setAttribute('title', title);
             });
         },
 
+        // Regenerate the letter's HTML from the commit, filling in the text
+        // of public reveals and locally verified protections.
+
         _refreshAllPlaceholders: function() {
-            // We used to convert the JSON into a public HTML fragment on the
-            // client side.  But server-side generation is better for running
-            // in non-javascript contexts (and makes it possible for search
-            // engines to index the letter if they don't try and scrape the
-            // page with JavaScript awareness.)
-
-            // Save what the server made in the beginning so that if we mess
-            // with it we can restore it back.
-
             var instance = this;
 
-            instance.$div.empty().append(
-                exports.generateHtmlFromCommitAndReveals(
-                    instance.commit, instance.reveals
-                )
+            instance.div.innerHTML = exports.generateHtmlFromCommitAndReveals(
+                instance.commit, Object.values(instance.reveals)
             );
 
-            this.$div.find('span').filter('.placeholder').each(function(i) {
-                var $span = $(this);
-                var sha256 = $span.find('span.placeholder-sha256').text();
-
-                if (!$span.hasClass('revealed')) {
-                    var publiclyRevealed = true;
-
-                    var reveal = instance.reveals[sha256];
-                    if (!reveal) {
-                        publiclyRevealed = false;
-                        reveal = instance.protections[sha256];
-                    }
-
-                    if (reveal) {
-                        // Don't want to disrupt the hash!
-
-                        var foundTextNode = false;
-
-                        $span.contents().each(function () {
-                            var $el = $(this)
-                            if (this.nodeType === Node.TEXT_NODE) {
-                                if (foundTextNode) {
-                                    throw Error("More than one text node in span!");
-                                }
-                                $el.replaceWith(
-                                    document.createTextNode(reveal.value)
-                                );
-                                foundTextNode = true;
-                            }
-                        });
-
-                        if (!foundTextNode) {
-                            throw Error("No text nodes found in span");
-                        }
-
-                        $span.removeClass('protected');
-
-                        if (publiclyRevealed) {
-                            $span.addClass('revealed');
-                        }
-                        else {
-                            $span.addClass('verified');
-                            $span.addClass('unmasked');
-                            $span.click(
-                                $.proxy(instance._toggleMaskListener, instance)
-                            );
-                        }
-                    }
+            placeholderSpans(instance.div).forEach(function (span) {
+                if (hasClass(span, 'revealed')) {
+                    return;
                 }
+
+                var protection = instance.protections[placeholderHash(span)];
+                if (!protection) {
+                    return;
+                }
+
+                // Replace the ??? text, but not the hidden hash span
+
+                var textNodes = Array.from(span.childNodes).filter(
+                    function (node) { return node.nodeType === TEXT_NODE; }
+                );
+                if (textNodes.length !== 1) {
+                    throw Error("Expected exactly one text node in placeholder");
+                }
+                textNodes[0].replaceWith(
+                    document.createTextNode(protection.value)
+                );
+
+                span.classList.remove('protected');
+                span.classList.add('verified', 'unmasked');
             });
 
-            this._updateSpanTitles(
-                this.$div.find('span').filter('.placeholder')
-            );
+            this._updateSpanTitles(placeholderSpans(instance.div));
         },
 
         getProtectionsClone: function(includeMasked) {
-            var protectionsClone = $.extend(true, {}, this.protections);
+            var protectionsClone = deepClone(this.protections);
 
             if (!includeMasked) {
-                var $masked = this.$div.find('span.verified.masked');
-                $masked.each(function(idx, el) {
-                    var $el = $(el);
-
-                    var sha256 = $el.find('span.placeholder-sha256').text();
-                    if (!protectionsClone[sha256]) {
-                        throw Error("Masked protection span not in protections");
+                this.div.querySelectorAll('span.verified.masked').forEach(
+                    function (span) {
+                        var sha256 = placeholderHash(span);
+                        if (!protectionsClone[sha256]) {
+                            throw Error("Masked protection span not in protections");
+                        }
+                        delete protectionsClone[sha256];
                     }
-
-                    delete protectionsClone[sha256];
-                });
+                );
             }
 
             return protectionsClone;
@@ -2496,9 +2285,8 @@
         seeProtections: function(protectionArray, isFromServer) {
             var instance = this;
 
-            $.each(protectionArray, function (idx, protection) {
-                var actualHash =
-                    exports.hashOfReveal(protection);
+            protectionArray.forEach(function (protection) {
+                var actualHash = exports.hashOfReveal(protection);
                 if (actualHash != protection.sha256) {
                     throw ClientError(
                         'Invalid certificate: content hash is ' + actualHash
@@ -2506,12 +2294,11 @@
                     );
                 }
 
-                var numPlaceholdersForKey = 0;
-                $.each(instance.commit.spans, function (idx, commitSpan) {
-                    if (commitSpan.sha256 == protection.sha256) {
-                        numPlaceholdersForKey++;
+                var numPlaceholdersForKey = instance.commit.spans.filter(
+                    function (commitSpan) {
+                        return commitSpan.sha256 == protection.sha256;
                     }
-                });
+                ).length;
 
                 // warn user if certificate is useless, need better UI
 
@@ -2526,18 +2313,15 @@
                 if (isFromServer) {
                     instance.reveals[protection.sha256] = protection;
                 }
-                else {
-                    if (protection.sha256 in instance.reveals) {
-                        // local redaction already revealed on server
-                        // don't throw an error, but warning of some kind?
-                    }
-                    else if (protection.sha256 in instance.protections) {
-                        // local redaction already locally revealed
-                        // don't throw an error, but warning of some kind?
-                    }
-                    else {
-                        instance.protections[protection.sha256] = protection;
-                    }
+                else if (
+                    !(protection.sha256 in instance.reveals)
+                    && !(protection.sha256 in instance.protections)
+                ) {
+                    // (If it was already revealed publicly or verified
+                    // locally, it's not an error, but maybe deserves a
+                    // warning of some kind?)
+
+                    instance.protections[protection.sha256] = protection;
                 }
             });
 
@@ -2553,10 +2337,116 @@
             delete this.protections[protectionKey];
 
             this._refreshAllPlaceholders();
+        },
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+
+        //
+        // PUBLIC API
+        //
+
+        // The commit: in show/reveal mode what was committed, otherwise
+        // what would be committed if it were committed now (or null if
+        // there's no content yet).
+
+        getCommit: function() {
+            if (this.mode === 'show' || this.mode === 'reveal') {
+                return deepClone(this.commit);
+            }
+            return this.generateCommitAndProtections().commit;
+        },
+
+        // The protections, as an object keyed by hash.  In show/reveal mode
+        // these are the ones verified locally with certificates; pass true
+        // to include ones the user has masked.
+
+        getProtections: function(includeMasked) {
+            if (this.mode === 'show' || this.mode === 'reveal') {
+                return this.getProtectionsClone(includeMasked);
+            }
+            return this.generateCommitAndProtections().protections;
+        },
+
+        // Publicly revealed protections, keyed by hash
+
+        getReveals: function() {
+            if (this.mode === 'show' || this.mode === 'reveal') {
+                return deepClone(this.reveals);
+            }
+
+            // Nothing is revealed to the server if we're still editing
+
+            return {};
+        },
+
+        // Check protections from a certificate against the commit, and show
+        // them if they're valid.  Throws a ClientError if they're not.
+
+        verify: function(protectionArray) {
+            return this.seeProtections(protectionArray, false);
+        },
+
+        // Send this widget's commit to the server; see makeCommitments()
+
+        commit: function(base_url, callback) {
+            Blackhighlighter.makeCommitments([this], base_url, callback);
+        },
+
+        // Publish this widget's (unmasked) verified protections; see
+        // revealSecrets()
+
+        reveal: function(base_url, callback) {
+            Blackhighlighter.revealSecrets([this], base_url, callback);
         }
     };
 
+
 ////////////////////////////////////////////////////////////////////////////////
+
+
+    //
+    // CERTIFICATES
+    //
+    // A certificate is Base64 of the JSON {commit_id, reveals}.  Encoding
+    // and decoding don't involve a widget.
+    //
+
+    Blackhighlighter.encodeCertificate = function (commit_id, reveals) {
+        if (typeof commit_id !== 'string') {
+            throw ClientError("Certificate encode requires commit_id as string");
+        }
+
+        if (!Array.isArray(reveals)) {
+            throw ClientError("Certificate encode requires an array of reveals");
+        }
+
+        var json = exports.escapeNonBreakingSpacesInString(
+            JSON.stringify({commit_id: commit_id, reveals: reveals}, null, ' ')
+        );
+
+        // (base64EncArr puts in a line break every 76 characters)
+
+        return base64EncArr(strToUTF8Arr(json));
+    };
+
+    Blackhighlighter.decodeCertificate = function (encoded) {
+        if (typeof encoded !== 'string') {
+            throw ClientError("Parameter to certificate decode must be string");
+        }
+
+        // We tolerate whitespace, due to the encoding throwing in newlines
+        // (and all the other things that can happen between when we gave
+        // the person a certificate and it wound up with the recipient)
+
+        var bytes = base64DecToArr(encoded.replace(/\s/g, ""));
+        return JSON.parse(UTF8ArrToStr(bytes));
+    };
+
+
+////////////////////////////////////////////////////////////////////////////////
+
 
     //
     // BATCH REVEAL AND COMMIT
@@ -2565,618 +2455,190 @@
     // with multiple network requests for all the widgets in the set.  So
     // this batches all those up into one network request.
     //
-    // These are thus global functions that takes an instanceArray, and not
-    // a method directly on the widgets.  Review if widgets should know what
-    // server they are from and hold that as a piece of state information:
+    // These are thus functions that take an instanceArray, and not methods
+    // directly on the widgets.  Review if widgets should know what server
+    // they are from and hold that as a piece of state information:
     //
     // https://github.com/hostilefork/blackhighlighter/issues/55
+    //
 
-    Blackhighlighter.makeCommitments
-        = function (instanceArray, base_url, callback)
-    {
+    // POST form fields, resolving to the JSON response.  Rejects with an
+    // Error carrying the server's message if the request failed.
+
+    function postForm (url, fields) {
+        return fetch(url, {
+            method: 'POST',
+            body: new URLSearchParams(fields)
+        })
+        .then(
+            function (response) {
+                return response.json()
+                    .catch(function () { return {}; })
+                    .then(function (json) {
+                        if (!response.ok) {
+                            throw Error(
+                                json.error
+                                || ('Server error ' + response.status
+                                    + ' from ' + url)
+                            );
+                        }
+                        return json;
+                    });
+            },
+            function () {
+                throw Error(
+                    'Could not reach ' + url
+                    + ' --- check your network connection and try again.'
+                );
+            }
+        );
+    }
+
+    // On success the widgets switch to show mode with their commit.
+    // callback(err) gets null, or an error (a TimestampError if the
+    // commit succeeded but the server's clock is off from ours).
+
+    Blackhighlighter.makeCommitments = function (instanceArray, base_url, callback) {
         var clientDate = new Date();
 
         var commit_array = [];
         var protections_array = [];
 
-        var instancesByCommitId = {};
-
-        $.each(instanceArray, function (index, instance) {
-            var commitAndProtections = this.generateCommitAndProtections();
+        instanceArray.forEach(function (instance) {
+            var commitAndProtections = instance.generateCommitAndProtections();
 
             commit_array.push(commitAndProtections.commit);
             protections_array.push(commitAndProtections.protections);
         });
 
-        // http://docs.jquery.com/Ajax/jQuery.ajax
-
-        $.ajax({
-            type: 'POST',
-
-            dataType: 'json',
-
-            url: exports.makeCommitUrl(base_url),
-
-            data: {
-                'commit_array': exports.escapeNonBreakingSpacesInString(
-                    JSON.stringify(commit_array, null, ' ')
-                )
-            },
-
-            success: function(result) {
-                if (result.error) {
-                    callback(result.error.msg);
-                    return;
-                }
-
-                if (
-                    result.commit_id_and_date_array.length
-                    != commit_array.length
-                ) {
-                    callback(Error(
-                        'Server confirmed with an array of differing length.'
-                    ));
-                    return;
-                }
-
-                var error_array = [];
-                var resultCommitsByCommitId = {};
-
-                for (var index = 0; index < commit_array.length; index++) {
-                    var commit = commit_array[index];
-                    var commit_id_and_date
-                        = result.commit_id_and_date_array[index];
-
-                    commit.commit_date = commit_id_and_date.commit_date;
-                    commit.commit_id = exports.commitIdFromCommit(commit);
-
-                    if (commit.commit_id != commit_id_and_date.commit_id) {
-                        error_array.push(Error(
-                            'Server gave back hash with signature '
-                            + commit_id_and_date.commit_id
-                            + ' but we calculated a signature of '
-                            + commit.commit_id
-                            + " (the server's copy of the post may be corrupt)"
-                        ));
-                    }
-
-                    var serverDate = new Date(commit_id_and_date.commit_date);
-                    var deltaDate = Math.abs(serverDate - clientDate);
-                    if (deltaDate / 1000 > 60) {
-                        error_array.push(TimestampError(serverDate, clientDate));
-                    }
-
-                    var instance = instanceArray[index];
-
-                    instance.commit = commit;
-                    instance.protections = protections_array[index];
-
-                    // Technically we shouldn't have to do this, but if
-                    // we don't then since we have an artificial delay
-                    // the setMode call will show junk otherwise.
-                    instance.$div.html(
-                        "<h3>Committing Blackhighlighter Message to Server</h3>"
-                        + "<p><i>Please wait...</i></p>"
-                    );
-                    instance.setMode('show');
-                }
-
-                if (error_array.length == 0) {
-                    callback(null);
-                }
-                else if (error_array.length == 1) {
-                    callback(error_array[0]);
-                }
-                else {
-                    callback(MultipleError(error_array));
-                }
-            },
-
-            error: function (XMLHttpRequest, textStatus, errorThrown) {
-                // Note that "this" contains the options for this ajax request
-                switch (textStatus) {
-                    case 'timeout':
-                        callback('The request timed out.  Check your network connection and try again.', null);
-                        break;
-
-                    case 'error':
-                        callback('There was an error on the server side during your request.', null);
-                        break;
-
-                    case 'notmodified':
-                    case 'parsererror':
-                        callback('commit', 'Unexpected error code during Ajax POST: ' + textStatus, null);
-                        break;
-
-                    default:
-                        callback('Unexpected error code during Ajax POST: ' + textStatus, null);
-                        break;
-                }
-            }
-        });
-    };
-
-    Blackhighlighter.revealSecrets
-        = function (instanceArray, base_url, callback)
-    {
-        var commit_id_with_reveals_array = [];
-
-        $.each(instanceArray, function (index, instance) {
-            var protectionArray = [];
-
-            // We pass "false" to the getProtectionsClone so we only get the
-            // protections that aren't on the server already, and that are in
-            // a shown status
-
-            $.each(instance.getProtectionsClone(false), function(key, element) {
-                protectionArray.push(element);
-            });
-
-            commit_id_with_reveals_array.push({
-                'commit_id': instance.commit.commit_id,
-                'reveal_array': protectionArray
-            });
-        });
-
-        var reveal_url = exports.makeRevealUrl(base_url);
-
-        // http://docs.jquery.com/Ajax/jQuery.ajax
-
-        $.ajax({
-            type: 'POST',
-
-            dataType: 'json',
-
-            url: reveal_url,
-
-            // Sent as a JSON string (like commits) rather than letting jQuery
-            // form-encode the nested arrays, which servers parse lossily.
-            data: {
-                'commit_id_with_reveals_array': JSON.stringify(
-                    commit_id_with_reveals_array
-                )
-            },
-
-            success: function (resultJson) {
-                if (resultJson.error) {
-                    callback(resultJson.error.msg);
-                }
-                else {
-                    callback(null)
-                }
-            },
-
-            error: function (XMLHttpRequest, textStatus, errorThrown) {
-                // "this" contains the options for this ajax request
-
-                switch (textStatus) {
-                case 'timeout':
-                    callback(
-                        'The POST reveal request timed out on ' +
-                        reveal_url +
-                        ' --- check your network connection and try again.'
-                    );
-                    break;
-
-                case 'error':
-                    callback('There was an error with the web server during your request.');
-                    break;
-
-                case 'notmodified':
-                case 'parsererror':
-                    callback('Unexpected error code during Ajax POST: ' + textStatus);
-                    break;
-
-                default:
-                    callback('Unexpected error code during Ajax POST: ' + textStatus);
-                    break;
-                }
-            }
-        });
-    }
-
-
-////////////////////////////////////////////////////////////////////////////////
-
-
-    //
-    // JQUERY EXTENSION REGISTRATION
-    //
-    // This is the jQuery extension function which allows you to choose any
-    // jQuery collection and run $(selector).blackhighlighter(...)
-    //
-    // Here the default options are set up.
-    //
-
-    $.blackhighlighter = $.extend({
-        // Global options for the behavior of the blackhighlighter plugin
-/*      autoInitialize: true,
-        initialSelector: "div.blackhighlighter",*/
-
-        // These are the per-instance options.  If there's a piece of state
-        // or a hook that might be different between one div and another
-        // then it needs to go in here.
-        //
-        // REVIEW: Should protections be an option?
-
-        opts: {
-            mode: 'compose',
-            commit: null,
-            reveals: null,
-            update: function() { }
-        }
-    }, $.blackhighlighter || {});
-
-    // Also make the shared (non-UI) exports available as $.blackhighlighter.xxx
-    // for pages that load this with a plain <script> tag instead of AMD.
-
-    $.extend($.blackhighlighter, exports);
-
-
-////////////////////////////////////////////////////////////////////////////////
-
-
-    //
-    // JQUERY BLACKHIGHLIGHTER INSTANTIATOR + METHOD DISPATCHER
-    //
-    // This is the method dispatcher, and if a method is not detected then it
-    // can initialize a new blackhighlighter on an element.
-    //
-
-    $.fn.blackhighlighter = function(o, arg1, arg2, arg3) {
-
-        // 1. CHECK FOR METHOD CALLS
-        //
-        // Method calls are indicated by having the first parameter being a
-        // string, so $(selector).blackhighlighter("...", ..., ...)
-        //
-        // I'm cloning jQuery UI's interface (options, methods, events) but
-        // not in any general way at the moment.
-
-        if (o === "option") {
-            // I'm not clear on what to do if there's an array incoming, and
-            // you're trying to get properties.  Let's say I want to call an
-            // option getter for a string property, and I pass in a single
-            // object... I'd just want a string, right?  But if I use
-            // jQuery map I'll get an array, even on a single object (and
-            // a jQuery object wrapping that array, without fn.map :-/)
-
-            // REVIEW: Ask what convention is here.
-
-            if (this.length != 1) {
-                throw ClientError("Currently not handling length > 1 collections in blackhighlighter options.");
-            }
-
-            var instance = Blackhighlighter.getInstance(this.get(0));
-
-            if (arg1 === "mode") {
-                if (!instance) return undefined;
-
-                if ($.type(arg2) === 'undefined') {
-                    return instance.mode
-                }
-                else {
-                    instance.setMode(arg2);
-                    return undefined;
-                }
-            }
-
-            if (arg1 === "commit") {
-                if (this.length != 1) {
-                    throw ClientError("Currently not handling length > 1 collections for commit.");
-                }
-
-                var instance = Blackhighlighter.getInstance(this.get(0));
-
-                if (
-                    (instance.mode === 'show')
-                    || (instance.mode === 'reveal')
-                ) {
-                    // Don't return the actual commit object!  Deep clone.
-
-                    return $.extend(true, {}, instance.commit);
-                }
-                else {
-                    // REVIEW: should giving back the pre-commit and pre-reveal
-                    // be a special debugging function only?
-
-                    var temp = instance.generateCommitAndProtections();
-                    return temp.commit;
-                }
-            }
-
-            if (arg1 === "protected") {
-                if (!instance) return undefined;
-
-                if (
-                    (instance.mode === 'show')
-                    || (instance.mode === 'reveal')
-                ) {
-                    // arg2 tells us whether you want the masked ones also.
-
-                    return instance.getProtectionsClone(arg2);
-                }
-                else {
-                    // REVIEW: should giving back the pre-commit and pre-reveal
-                    // be a special debugging function only?
-
-                    var temp = instance.generateCommitAndProtections();
-                    return temp.protections;
-                }
-            }
-
-            if (arg1 === "revealed") {
-                if (!instance)
-                    return undefined;
-
-                if (
-                    (instance.mode === 'show')
-                    || (instance.mode === 'reveal')
-                ) {
-                    // Don't return the actual reveal objects!  Deep clone.
-
-                    return $.extend(true, {}, instance.reveals);
-                }
-                else {
-                    // Nothing is revealed to the server if we're still editing
-
-                    return {};
-                }
-            }
-
-            throw "Unknown option passed to blackhighlighter";
-        }
-
-        if (o === "certificate") {
-            if (this.length != 1) {
-                throw ClientError("Currently not handling length > 1 collections in certificate.");
-            }
-
-            var instance = Blackhighlighter.getInstance(this.get(0));
-
-            if (!instance)
-                return undefined;
-
-            if ((instance.mode === 'show') || (instance.mode === 'reveal')) {
-
-                if (arg1 === 'encode') {
-                    if ($.type(arg2) !== 'string') {
-                        throw ClientError("Certificate encode requires commit_id as string");
-                    }
-
-                    if ($.type(arg3) !== 'array') {
-                        throw ClientError("Parameter to certificate encode must be array");
-                    }
-
-                    // Validate input object?
-                    var sMyInput = exports.escapeNonBreakingSpacesInString(
-                        JSON.stringify({
-                            commit_id: arg2,
-                            reveals: arg3
-                        }, null, ' ')
-                    );
-
-                    var aMyUTF8Input = strToUTF8Arr(sMyInput);
-                    var sMyBase64 = base64EncArr(aMyUTF8Input);
-
-                    // We go ahead and standardize the certificate to 60
-                    // columns of text.  If you want to go it your own
-                    // don't use this encoding, but it's nice to have
-                    // a standard in the module.  I chose 60 because UUENCODE
-                    // uses 61 for some historic reason.
-                    //
-                    // http://stackoverflow.com/a/1772997/211160
-
-                    sMyBase64.replace(/(.{60})/g,"$1\n");
-
-                    return sMyBase64;
-
-                }
-                else if (arg1 === 'decode') {
-                    if ($.type(arg2) !== 'string') {
-                        throw ClientError("Parameter to certificate decode must be string");
-                    }
-
-                    // We tolerate whitespace, due to the encoding throwing
-                    // in newlines (and all the other things that can happen
-                    // between when we gave the person a certificate and it
-                    // wound up in the hands of the recipient)
-                    //
-                    // http://stackoverflow.com/a/6623252/211160
-
-                    var sEncoded = arg2.replace(/\s/g, "");
-                    var aMyUTF8Output = base64DecToArr(sEncoded);
-                    var sMyOutput = UTF8ArrToStr(aMyUTF8Output);
-
-                    return JSON.parse(sMyOutput);
-
-                }
-                else {
-                    throw ClientError("Option to certificate other than encode/decode");
-                }
-
-                // Don't return the actual reveal objects!
-                return instance.reveals.clone();
-            }
-            else {
-                throw ClientError("Can't encode or decode certificates while editing/protecting");
-            }
-
-        }
-
-        if (o === "commit") {
-           if (this.length < 0) {
-                throw new ClientError("At least one widget must be in reveal set.");
-            }
-
-            var instanceArray = [];
-            this.each(function() {
-                instanceArray.push(Blackhighlighter.getInstance(this));
-            });
-
-            Blackhighlighter.makeCommitments(instanceArray, arg1, arg2);
-        }
-
-        if (o === "verify") {
-            // Verify is all on the client, so there's not really a benefit
-            // to grouping them specially.  Multi API also makes less sense;
-            // because extra information is being passed in vs. the "I'm ready
-            // now, use your internal state" of commit/reveal.  Think about it.
-
-            if (this.length != 1) {
-                throw ClientError("Currently not handling length > 1 collections in verify.");
-            }
-
-            var instance = Blackhighlighter.getInstance(this.get(0));
-            return instance.seeProtections(arg1, false);
-        }
-
-        if (o === "reveal") {
-            if (this.length < 0) {
-                throw ClientError("At least one widget must be in reveal set.");
-            }
-
-            var instanceArray = [];
-            this.each(function() {
-                instanceArray.push(Blackhighlighter.getInstance(this));
-            });
-
-            Blackhighlighter.revealSecrets(instanceArray, arg1, arg2);
-        }
-
-        if (o === "destroy") {
-            this.each(function() {
-                var instance = Blackhighlighter.getInstance(this);
-                if (instance) instance.destroy();
-            });
-            return this;
-        }
-
-        // Checks to see if any of the given DOM nodes have the
-        // blackhighlighter behaviour.
-
-        if (o === "active") {
-            return !!this.filter(function() {
-                return !!Blackhighlighter.getInstance(this);
-            }).length;
-        }
-
-        // 2. MAKE A NEW BLACKHIGHLIGHTER
-        //
-        // If the method name is not recognized, we treat whatever we get as
-        // being options.  (Note: is this safe?  It's what expandarea did, but
-        // seems it would be better to make sure what we're looking at is an
-        // object, or perhaps testing for no arguments :-/)
-
-        var opts = $.extend({ }, $.blackhighlighter.opts, o);
-
-        this.filter("div").each(function() {
-            var initialized = Blackhighlighter.getInstance(this);
-
-            if (!initialized) {
-                new Blackhighlighter($(this), opts);
-            }
-            else {
-                if(initialized) _warn("Blackhighlighter: attempt to initialize a div that has already been initialized. Subsequent calls are ignored.");
-            }
-        });
-        return this;
-    };
-
-    function _warn(text) {
-        if (window.console && console.warn)
-            console.warn(text);
-    }
-
-
-////////////////////////////////////////////////////////////////////////////////
-
-
-    //
-    // GLOBAL PLUGIN INITIALIZATION CODE
-    //
-    // This is the code that runs only once at plugin initialization.
-    //
-
-    $(function () {
-        // I've disabled this because the auto initialization runs out of
-        // order with manual initialization; basically the $() functions seem
-        // to run in an arbitrary order, and if one uses this (even in
-        // requirejs) the ordering may run in the wrong order; such that the
-        // client's document ready handler happens before the auto initialize.
-        // I'm not sure auto initialize is such a great idea in the first
-        // place, but leaving it here for review.
-        //
-        /* if ($.blackhighlighter.autoInitialize) {
-            $($.blackhighlighter.initialSelector).blackhighlighter();
-        }*/
-
-        // We want to stop pastes of arbitrary content into the contenteditable
-        // div.  There were some suggestions like making invisible textareas
-        // and pasting into them, and saving and restoring selections like:
-        //
-        // http://stackoverflow.com/questions/12027137/
-        // http://stackoverflow.com/a/3323835/211160
-        //
-        // But I found this simpler solution seems to work well enough.
-
-        $(document).on('paste', function(event) {
-            // Don't use *:focus selector, it's slow.
-            // http://stackoverflow.com/a/11278006
-
-            var $oldActive = $(document.activeElement);
-            if (!$oldActive.hasClass('blackhighlighter')) {
-                return true;
-            }
-
-            var instance = Blackhighlighter.getInstance($oldActive.get(0));
-
-            // http://stackoverflow.com/questions/12027137/
-
-            var pastedText = undefined;
-            if (window.clipboardData && window.clipboardData.getData) {
-                // Internet Explorer
-
-                pastedText = window.clipboardData.getData('Text');
-            }
-            else if (
-                event.originalEvent.clipboardData
-                && event.originalEvent.clipboardData.getData
+        postForm(exports.makeCommitUrl(base_url), {
+            'commit_array': exports.escapeNonBreakingSpacesInString(
+                JSON.stringify(commit_array, null, ' ')
+            )
+        })
+        .then(function (result) {
+            if (
+                result.commit_id_and_date_array.length
+                != commit_array.length
             ) {
-                // Everyone else but Internet Explorer
-
-                pastedText = event.originalEvent
-                    .clipboardData.getData('text/plain');
+                return Error(
+                    'Server confirmed with an array of differing length.'
+                );
             }
 
-            // Escape any HTML characters as we're moving from a text context
-            // to raw contents of a div.  If the source was text, convert any
-            // newlines into line break nodes so they show up.  Need to also
-            // find any groups of more than one space character and turn them
-            // into &nbsp; :-/  Doing that with this trick:
-            //
-            // http://stackoverflow.com/a/2373823/211160
+            var error_array = [];
 
-            var newText = escapeHtmlNativeJS(pastedText);
-            var regex = new RegExp("\n", 'g');
-            newText = newText.replace(regex, "<br>");
-            regex = new RegExp("  ", 'g');
-            newText = newText.replace(regex, "&nbsp;&nbsp;");
-            regex = new RegExp("&nbsp; ", 'g');
-            newText = newText.replace(regex, "&nbsp;&nbsp;");
+            commit_array.forEach(function (commit, index) {
+                var commit_id_and_date = result.commit_id_and_date_array[index];
 
-            document.execCommand('insertHtml', false, newText);
+                commit.commit_date = commit_id_and_date.commit_date;
+                commit.commit_id = exports.commitIdFromCommit(commit);
 
-            // cancel the original paste
+                if (commit.commit_id != commit_id_and_date.commit_id) {
+                    error_array.push(Error(
+                        'Server gave back hash with signature '
+                        + commit_id_and_date.commit_id
+                        + ' but we calculated a signature of '
+                        + commit.commit_id
+                        + " (the server's copy of the post may be corrupt)"
+                    ));
+                }
 
-            event.preventDefault();
+                var serverDate = new Date(commit_id_and_date.commit_date);
+                var deltaDate = Math.abs(serverDate - clientDate);
+                if (deltaDate / 1000 > 60) {
+                    error_array.push(TimestampError(serverDate, clientDate));
+                }
 
-            // Is this the best place to put this update call?
+                var instance = instanceArray[index];
 
-            instance.update();
+                instance.commit = commit;
+                instance.protections = protections_array[index];
+                instance.setMode('show');
+            });
 
-            return false;
+            if (error_array.length == 0) {
+                return null;
+            }
+            if (error_array.length == 1) {
+                return error_array[0];
+            }
+            return MultipleError(error_array);
+        })
+        .then(callback, callback);
+    };
+
+    // Publish the (unmasked) verified protections of the widgets.
+    // callback(err) gets null on success.
+
+    Blackhighlighter.revealSecrets = function (instanceArray, base_url, callback) {
+        var commit_id_with_reveals_array = instanceArray.map(function (instance) {
+            // Only the protections that aren't on the server already, and
+            // that are in a shown status
+
+            return {
+                'commit_id': instance.commit.commit_id,
+                'reveal_array': Object.values(instance.getProtectionsClone(false))
+            };
         });
+
+        // Sent as a JSON string (like commits) rather than form-encoding
+        // the nested arrays, which servers parse lossily.
+
+        postForm(exports.makeRevealUrl(base_url), {
+            'commit_id_with_reveals_array': JSON.stringify(
+                commit_id_with_reveals_array
+            )
+        })
+        .then(function () { return null; })
+        .then(callback, callback);
+    };
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+
+    //
+    // PASTING
+    //
+    // We want to stop pastes of arbitrary content into the contenteditable
+    // div.  There were some suggestions like making invisible textareas
+    // and pasting into them, and saving and restoring selections like:
+    //
+    // http://stackoverflow.com/questions/12027137/
+    // http://stackoverflow.com/a/3323835/211160
+    //
+    // But I found this simpler solution seems to work well enough.
+    //
+
+    document.addEventListener('paste', function (event) {
+        var instance = registry.get(document.activeElement);
+        if (!instance) {
+            return;
+        }
+
+        var pastedText = event.clipboardData.getData('text/plain');
+
+        // Escape any HTML characters as we're moving from a text context
+        // to raw contents of a div.  If the source was text, convert any
+        // newlines into line break nodes so they show up.  Need to also
+        // find any groups of more than one space character and turn them
+        // into &nbsp; :-/  Doing that with this trick:
+        //
+        // http://stackoverflow.com/a/2373823/211160
+
+        var newText = escapeHtmlNativeJS(pastedText);
+        newText = newText.replace(/\n/g, "<br>");
+        newText = newText.replace(/  /g, "&nbsp;&nbsp;");
+        newText = newText.replace(/&nbsp; /g, "&nbsp;&nbsp;");
+
+        document.execCommand('insertHTML', false, newText);
+
+        // cancel the original paste
+
+        event.preventDefault();
+
+        instance.update();
     });
 
 
@@ -3184,17 +2646,13 @@
 
 
     //
-    // RETURN EXPORTS
+    // RETURN THE WIDGET CLASS
     //
-    // What we export is what we return.  If you write something like
-    // var bh = require("blackhighlighter"); in Node.JS using the requirejs
-    // plugin, the bh object you get back from that require statement is going
-    // to be what we return here.
-    //
-    // Note that if jQuery is unavailable, we returned the exports much earlier
-    // in the file and did not define Blackhighlighter.
+    // The shared (non-DOM) exports are made available on it too, as
+    // Blackhighlighter.hashOfReveal() etc.
     //
 
-    return exports;
+    Object.assign(Blackhighlighter, exports);
 
+    return Blackhighlighter;
 }));
